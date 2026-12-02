@@ -187,6 +187,7 @@ export function FuelBoard() {
           {view.cells.map((cell, index) => {
             if (!cell.day) return <div key={`pad-${index}`} className="min-h-12" />;
             const future = cell.day > today;
+            const past = cell.day < today;
             const keys = view.taken.get(cell.day);
             return (
               <div
@@ -224,7 +225,14 @@ export function FuelBoard() {
                       );
                     }
                     return (
-                      <span key={protocol.id} title={`${protocol.compound} missed`} className="h-3.5 w-3.5 border border-alert/80 bg-alert/30" />
+                      <span
+                        key={protocol.id}
+                        title={`${protocol.compound} ${past ? "missed" : "due"}`}
+                        className="flex h-3.5 w-3.5 items-center justify-center border text-[8px] font-bold leading-none text-alert"
+                        style={{ borderColor: color }}
+                      >
+                        {past ? "✕" : null}
+                      </span>
                     );
                   })}
                 </div>
