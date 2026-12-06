@@ -38,11 +38,12 @@ export type ClosetItem = {
   last_worn_date: string | null;
   wear_count: number;
   notes: string | null;
+  bundle_parent_id: string | null;
   created_at: string;
 };
 
 const COLUMNS =
-  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, created_at";
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, created_at";
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -89,6 +90,7 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     last_worn_date: text(row.last_worn_date),
     wear_count: num(row.wear_count) ?? 0,
     notes: text(row.notes),
+    bundle_parent_id: text(row.bundle_parent_id),
     created_at: String(row.created_at ?? ""),
   };
 }
@@ -119,6 +121,31 @@ export async function getClosetItem(id: string): Promise<ClosetItem | null> {
   const { data, error } = await supabase.from("closet_items").select(COLUMNS).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? asItem(data as Record<string, unknown>) : null;
+}
+
+export async function listBundlePieces(parentId: string): Promise<ClosetItem[]> {
+  const supabase = client();
+  const { data, error } = await supabase
+    .from("closet_items")
+    .select(COLUMNS)
+    .eq("bundle_parent_id", parentId)
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => asItem(row as Record<string, unknown>));
+}
+
+export async function attachToBundle(parentId: string, childIds: string[]): Promise<void> {
+  const ids = [...new Set(childIds)].filter((id) => id && id !== parentId);
+  if (ids.length === 0) return;
+  const supabase = client();
+  const { error } = await supabase.from("closet_items").update({ bundle_parent_id: parentId }).in("id", ids);
+  if (error) throw new Error(error.message);
+}
+
+export async function detachFromBundle(childId: string): Promise<void> {
+  const supabase = client();
+  const { error } = await supabase.from("closet_items").update({ bundle_parent_id: null }).eq("id", childId);
+  if (error) throw new Error(error.message);
 }
 
 export async function resolvePhoto(value: string | null): Promise<string | null> {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
-import { listClosetItems, resolvePhotoMap, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
+import { attachToBundle, listClosetItems, resolvePhotoMap, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
@@ -119,6 +119,58 @@ function ItemPhoto({ src }: { src: string | undefined }) {
   return <img src={src} alt="" referrerPolicy="no-referrer" className="h-full w-full object-contain" />;
 }
 
+function SelectCircle({
+  checked,
+  locked,
+  label,
+  onClick,
+}: {
+  checked: boolean;
+  locked?: boolean;
+  label: string;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={checked}
+      disabled={locked}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick?.();
+      }}
+      className="absolute top-2 left-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm"
+    >
+      <span className={cn("h-4 w-4 rounded-full border-2", checked ? "border-gold bg-gold" : "border-ink/80")} />
+    </button>
+  );
+}
+
+function ActionSheet({ name, onClose, onBundle }: { name: string; onClose: () => void; onBundle: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end">
+      <button type="button" aria-label="Close" className="absolute inset-0 bg-ink/40" onClick={onClose} />
+      <div className="relative w-full rounded-t-3xl bg-white px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
+        <p className="truncate text-sm text-ink/55">{name}</p>
+        <button type="button" onClick={onBundle} className="mt-1 flex h-12 w-full items-center text-left text-base text-ink">
+          Bundle
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function matchesFilter(item: ClosetItem, person: PersonFilter, brand: string, category: string, tag: string) {
+  if (person !== "all" && item.belongs_to !== person) return false;
+  if (brand !== "all" && item.brand !== brand) return false;
+  if (category !== "all" && item.category !== category) return false;
+  if (tag !== "all" && !item.tags.some((value) => value.toLowerCase() === tag.toLowerCase())) return false;
+  return true;
+}
+
 export function ClosetBoard() {
   const { profile, loading: authLoading } = useAuth();
   const [items, setItems] = useState<ClosetItem[] | null>(null);
@@ -130,6 +182,11 @@ export function ClosetBoard() {
   const [view, setView] = useState<View>("card");
   const [error, setError] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
+  const [sheetItem, setSheetItem] = useState<ClosetItem | null>(null);
+  const [bundleMasterId, setBundleMasterId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bundleError, setBundleError] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
 
   useEffect(() => {
     if (authLoading || person !== null) return;
@@ -160,27 +217,104 @@ export function ClosetBoard() {
   const brands = uniqueValues(items.map((item) => item.brand));
   const categories = uniqueValues(items.map((item) => item.category));
   const tags = uniqueValues(items.flatMap((item) => item.tags));
+  const childrenByParent = new Map<string, ClosetItem[]>();
+  for (const item of items) {
+    if (!item.bundle_parent_id) continue;
+    const group = childrenByParent.get(item.bundle_parent_id) ?? [];
+    group.push(item);
+    childrenByParent.set(item.bundle_parent_id, group);
+  }
   const shown = items.filter((item) => {
-    if (person !== "all" && item.belongs_to !== person) return false;
-    if (brand !== "all" && item.brand !== brand) return false;
-    if (category !== "all" && item.category !== category) return false;
-    if (tag !== "all" && !item.tags.some((value) => value.toLowerCase() === tag.toLowerCase())) return false;
-    return true;
+    if (item.bundle_parent_id) return false;
+    if (item.id === bundleMasterId) return true;
+    const family = [item, ...(childrenByParent.get(item.id) ?? [])];
+    return family.some((member) => matchesFilter(member, person, brand, category, tag));
   });
 
+  function toggleSelected(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function startBundle() {
+    if (!sheetItem) return;
+    setBundleMasterId(sheetItem.id);
+    setSelected(new Set());
+    setBundleError(null);
+    setView("card");
+    setSheetItem(null);
+  }
+
+  function cancelBundle() {
+    setBundleMasterId(null);
+    setSelected(new Set());
+    setBundleError(null);
+  }
+
+  async function attach() {
+    if (!bundleMasterId || selected.size === 0) return;
+    setAttaching(true);
+    setBundleError(null);
+    const childIds = [...selected];
+    try {
+      await attachToBundle(bundleMasterId, childIds);
+      const attached = new Set(childIds);
+      setItems((current) =>
+        current?.map((item) => (attached.has(item.id) ? { ...item, bundle_parent_id: bundleMasterId } : item)) ?? current,
+      );
+      cancelBundle();
+    } catch (err) {
+      setBundleError(err instanceof Error ? err.message : "Couldn't bundle those items.");
+    } finally {
+      setAttaching(false);
+    }
+  }
+
+  function caption(item: ClosetItem, brandName?: string | null) {
+    const pieces = childrenByParent.get(item.id)?.length ?? 0;
+    const setCount = pieces > 0 ? `${pieces + 1} in this set` : null;
+    return [item.belongs_to, item.category, brandName, setCount].filter(Boolean).join(" · ");
+  }
+
+  function circleFor(item: ClosetItem) {
+    if (bundleMasterId) {
+      if (item.id === bundleMasterId) return <SelectCircle checked locked label="Master item" />;
+      if (childrenByParent.has(item.id)) return null;
+      const checked = selected.has(item.id);
+      return (
+        <SelectCircle
+          checked={checked}
+          label={checked ? `Remove ${item.name} from the bundle` : `Add ${item.name} to the bundle`}
+          onClick={() => toggleSelected(item.id)}
+        />
+      );
+    }
+    return <SelectCircle checked={false} label={`Actions for ${item.name}`} onClick={() => setSheetItem(item)} />;
+  }
+
+  const choosing = bundleMasterId !== null;
+
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 lg:px-8">
+    <div className={cn("mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 lg:px-8", choosing && "pb-28")}>
       <header>
         <h1 className="font-display text-3xl text-ink">Closet</h1>
-        <p className="mt-1 text-sm text-ink/60">Clothes, shoes, jewelry, and everything else you already own.</p>
+        <p className="mt-1 text-sm text-ink/60">
+          {choosing ? "Choose the other colors and pieces." : "Clothes, shoes, jewelry, and everything else you already own."}
+        </p>
       </header>
-      <button
-        type="button"
-        onClick={() => setCapturing(true)}
-        className="h-12 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
-      >
-        Add item
-      </button>
+      {choosing ? null : (
+        <button
+          type="button"
+          onClick={() => setCapturing(true)}
+          className="h-12 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
+        >
+          Add item
+        </button>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">
           {(["all", ...WEARERS] as const).map((value) => (
@@ -198,7 +332,7 @@ export function ClosetBoard() {
             </button>
           ))}
         </div>
-        <LayoutToggle view={view} onChange={setView} />
+        {choosing ? null : <LayoutToggle view={view} onChange={setView} />}
       </div>
       <div className="grid grid-cols-3 gap-2">
         <FilterSelect label="Brand" value={brand} options={brands} onChange={setBrand} />
@@ -207,19 +341,25 @@ export function ClosetBoard() {
       </div>
       {shown.length === 0 ? (
         <p className="py-10 text-sm text-ink/55">{items.length === 0 ? "Nothing here yet. Add the first photo." : "Nothing in this filter."}</p>
-      ) : view === "card" ? (
+      ) : view === "card" || choosing ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {shown.map((item) => (
-            <li key={item.id}>
-              <Link href={`/closet/${item.id}`} className="block">
+          {shown.map((item) => {
+            const body = (
+              <>
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
                   <ItemPhoto src={photos.get(item.id)} />
                 </div>
                 <p className="mt-2 truncate text-sm text-ink">{item.name}</p>
-                <p className="truncate text-xs text-ink/50">{[item.belongs_to, item.category].filter(Boolean).join(" · ")}</p>
-              </Link>
-            </li>
-          ))}
+                <p className="truncate text-xs text-ink/50">{caption(item)}</p>
+              </>
+            );
+            return (
+              <li key={item.id} className="relative">
+                {circleFor(item)}
+                {choosing ? <div>{body}</div> : <Link href={`/closet/${item.id}`} className="block">{body}</Link>}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <ul className="divide-y divide-line border-y border-line">
@@ -231,15 +371,32 @@ export function ClosetBoard() {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm text-ink">{item.name}</p>
-                  <p className="truncate text-xs text-ink/50">
-                    {[item.belongs_to, item.category, item.brand].filter(Boolean).join(" · ")}
-                  </p>
+                  <p className="truncate text-xs text-ink/50">{caption(item, item.brand)}</p>
                 </div>
               </Link>
             </li>
           ))}
         </ul>
       )}
+      {sheetItem ? <ActionSheet name={sheetItem.name} onClose={() => setSheetItem(null)} onBundle={startBundle} /> : null}
+      {choosing ? (
+        <div className="fixed inset-x-0 z-50 border-t border-line bg-white px-4 py-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-[12.5rem]">
+          {bundleError ? <p className="mx-auto mb-2 max-w-5xl text-sm text-alert">{bundleError}</p> : null}
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <button type="button" onClick={cancelBundle} className="text-sm text-gold-ink">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={selected.size === 0 || attaching}
+              onClick={() => void attach()}
+              className="h-11 rounded-full bg-gold px-5 text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+            >
+              {attaching ? "Attaching…" : selected.size === 0 ? "Attach" : `Attach ${selected.size}`}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
