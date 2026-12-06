@@ -131,6 +131,16 @@ function iconFor(href: string): ReactNode {
           <path d="M15 4v3h3M9 12h6M9 16h4" />
         </svg>
       );
+    case "/closet":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="5.5" r="1.6" />
+          <path d="M12 7.1v1.6" />
+          <path d="M12 8.7 5.5 14" />
+          <path d="M12 8.7 18.5 14" />
+          <path d="M5.5 14c1.8 2.1 3.9 3.2 6.5 3.2s4.7-1.1 6.5-3.2" />
+        </svg>
+      );
     default:
       return (
         <svg {...props}>

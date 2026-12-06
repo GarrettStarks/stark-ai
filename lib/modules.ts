@@ -62,6 +62,13 @@ export const MODULES = [
     blurb: "Personal knowledge, documents and research",
     live: false,
   },
+  {
+    code: "CLT",
+    name: "Closet",
+    href: "/closet",
+    blurb: "Clothes, shoes, jewelry, and the rest of the closet",
+    live: true,
+  },
 ] as const;
 
 export type ModuleCode = (typeof MODULES)[number]["code"];
@@ -76,6 +83,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/treasury": "Money",
   "/protocols": "Habits",
   "/intel": "Notes",
+  "/closet": "Closet",
   "/account": "Account",
 };
 

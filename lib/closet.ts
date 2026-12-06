@@ -1,0 +1,193 @@
+import { getSupabase } from "@/lib/supabase/browser";
+
+export const CLOSET_BUCKET = "closet-photos";
+export const WEARERS = ["Garrett", "Crystal"] as const;
+export type Wearer = (typeof WEARERS)[number];
+
+export type ClosetItem = {
+  id: string;
+  owner_user_id: string | null;
+  belongs_to: string;
+  name: string;
+  brand: string | null;
+  category: string | null;
+  subcategory: string | null;
+  color: string | null;
+  material: string | null;
+  hardware_color: string | null;
+  size_label: string | null;
+  size_brand: string | null;
+  style_id: string | null;
+  photo_url: string | null;
+  source_photo_url: string | null;
+  product_url: string | null;
+  retailer: string | null;
+  order_number: string | null;
+  purchase_date: string | null;
+  price_paid: number | null;
+  retail_value: number | null;
+  currency: string | null;
+  purchased_by: string | null;
+  occasion: string | null;
+  return_by: string | null;
+  warranty_info: string | null;
+  tags: string[];
+  status: string;
+  care_notes: string | null;
+  storage_location: string | null;
+  last_worn_date: string | null;
+  wear_count: number;
+  notes: string | null;
+  created_at: string;
+};
+
+const COLUMNS =
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, created_at";
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function num(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function asItem(row: Record<string, unknown>): ClosetItem {
+  return {
+    id: String(row.id),
+    owner_user_id: text(row.owner_user_id),
+    belongs_to: String(row.belongs_to ?? ""),
+    name: String(row.name ?? "New item"),
+    brand: text(row.brand),
+    category: text(row.category),
+    subcategory: text(row.subcategory),
+    color: text(row.color),
+    material: text(row.material),
+    hardware_color: text(row.hardware_color),
+    size_label: text(row.size_label),
+    size_brand: text(row.size_brand),
+    style_id: text(row.style_id),
+    photo_url: text(row.photo_url),
+    source_photo_url: text(row.source_photo_url),
+    product_url: text(row.product_url),
+    retailer: text(row.retailer),
+    order_number: text(row.order_number),
+    purchase_date: text(row.purchase_date),
+    price_paid: num(row.price_paid),
+    retail_value: num(row.retail_value),
+    currency: text(row.currency),
+    purchased_by: text(row.purchased_by),
+    occasion: text(row.occasion),
+    return_by: text(row.return_by),
+    warranty_info: text(row.warranty_info),
+    tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [],
+    status: String(row.status ?? "owned"),
+    care_notes: text(row.care_notes),
+    storage_location: text(row.storage_location),
+    last_worn_date: text(row.last_worn_date),
+    wear_count: num(row.wear_count) ?? 0,
+    notes: text(row.notes),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+function client() {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error("Your account is not connected.");
+  return supabase;
+}
+
+export function remotePhoto(value: string | null): boolean {
+  return Boolean(value && /^https?:\/\//i.test(value));
+}
+
+function objectPath(value: string) {
+  return value.replace(/^closet-photos\//, "");
+}
+
+export async function listClosetItems(): Promise<ClosetItem[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_items").select(COLUMNS).order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => asItem(row as Record<string, unknown>));
+}
+
+export async function getClosetItem(id: string): Promise<ClosetItem | null> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_items").select(COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? asItem(data as Record<string, unknown>) : null;
+}
+
+export async function resolvePhoto(value: string | null): Promise<string | null> {
+  if (!value) return null;
+  if (remotePhoto(value)) return value;
+  const supabase = client();
+  const { data, error } = await supabase.storage.from(CLOSET_BUCKET).createSignedUrl(objectPath(value), 60 * 60);
+  if (error || !data?.signedUrl) return null;
+  return data.signedUrl;
+}
+
+export async function resolvePhotoMap(items: ClosetItem[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const pending: { id: string; path: string }[] = [];
+  for (const item of items) {
+    if (!item.photo_url) continue;
+    if (remotePhoto(item.photo_url)) map.set(item.id, item.photo_url);
+    else pending.push({ id: item.id, path: objectPath(item.photo_url) });
+  }
+  if (pending.length === 0) return map;
+  const supabase = client();
+  const { data } = await supabase.storage.from(CLOSET_BUCKET).createSignedUrls(
+    pending.map((item) => item.path),
+    60 * 60,
+  );
+  const byPath = new Map((data ?? []).filter((row) => row.signedUrl).map((row) => [row.path, row.signedUrl]));
+  for (const item of pending) {
+    const signed = byPath.get(item.path);
+    if (signed) map.set(item.id, signed);
+  }
+  return map;
+}
+
+export async function saveClosetPhoto(input: {
+  wearer: Wearer;
+  userId: string;
+  original: Blob;
+  cutout: Blob;
+}): Promise<string> {
+  const supabase = client();
+  const id = crypto.randomUUID();
+  const originalPath = `${id}/original.jpg`;
+  const cutoutPath = `${id}/cutout.png`;
+  const uploaded: string[] = [];
+  const originalUp = await supabase.storage.from(CLOSET_BUCKET).upload(originalPath, input.original, {
+    contentType: "image/jpeg",
+  });
+  if (originalUp.error) throw new Error(originalUp.error.message);
+  uploaded.push(originalPath);
+  const cutoutUp = await supabase.storage.from(CLOSET_BUCKET).upload(cutoutPath, input.cutout, {
+    contentType: "image/png",
+  });
+  if (cutoutUp.error) {
+    await supabase.storage.from(CLOSET_BUCKET).remove(uploaded);
+    throw new Error(cutoutUp.error.message);
+  }
+  uploaded.push(cutoutPath);
+  const { error } = await supabase.from("closet_items").insert({
+    id,
+    owner_user_id: input.userId,
+    belongs_to: input.wearer,
+    name: "New item",
+    status: "owned",
+    photo_url: cutoutPath,
+    source_photo_url: originalPath,
+  });
+  if (error) {
+    await supabase.storage.from(CLOSET_BUCKET).remove(uploaded);
+    throw new Error(error.message);
+  }
+  return id;
+}
