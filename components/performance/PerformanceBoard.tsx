@@ -1,20 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { HudPanel } from "@/components/hud/HudFrame";
+import { HudPanel, Notice } from "@/components/hud/HudFrame";
 import { trainingCopy } from "@/lib/briefing";
 import { cn } from "@/lib/cn";
-import { loadPerformance, type PerformanceSnapshot } from "@/lib/data";
+import { loadPerformance, startSession, type PerformanceSnapshot } from "@/lib/data";
 import { chicagoToday, formatDay, formatMonth, monthStamp } from "@/lib/dates";
-import { sessionTitle } from "@/lib/program";
+import { DAYS, sessionTitle } from "@/lib/program";
 import { metricSeries } from "@/lib/series";
 import { monthCells, workoutWindow } from "@/lib/supplements";
 
 export function PerformanceBoard() {
+  const router = useRouter();
   const [data, setData] = useState<PerformanceSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [day, setDay] = useState<(typeof DAYS)[number]["key"]>("A");
+  const [starting, setStarting] = useState(false);
   const today = chicagoToday();
   const [cursor, setCursor] = useState(() => monthStamp(today));
 
@@ -58,6 +63,23 @@ export function PerformanceBoard() {
     return { training, byDay, live, series, latest, waist, peak, cells: monthCells(cursor.year, cursor.month0) };
   }, [data, today, cursor]);
 
+  async function start() {
+    if (view?.live) {
+      setStartError("Finish or resume the live session first.");
+      return;
+    }
+    setStarting(true);
+    setStartError(null);
+    try {
+      const chosen = DAYS.find((item) => item.key === day)!;
+      const session = await startSession(chosen.sessionType);
+      router.push(`/performance/session/${session.id}`);
+    } catch (err) {
+      setStartError(err instanceof Error ? err.message : "Could not start workout");
+      setStarting(false);
+    }
+  }
+
   function shift(delta: number) {
     setCursor((current) => {
       const next = new Date(Date.UTC(current.year, current.month0 + delta, 1));
@@ -77,13 +99,54 @@ export function PerformanceBoard() {
         {!data.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}
       </header>
 
-      {view.live ? (
-        <Link href={`/performance/session/${view.live.id}`} className="border border-gold/50 bg-gold/10 px-4 py-4">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-gold-ink">Session live</p>
-          <p className="mt-1 font-display text-xl text-ink">{sessionTitle(view.live.session_type)}</p>
-          <p className="text-sm text-ink/65">{formatDay(view.live.session_date, true)} · Resume</p>
-        </Link>
-      ) : null}
+      <section>
+        {view.live ? (
+          <div className="mb-4 border border-gold/50 bg-gold/10 px-4 py-4">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-gold-ink">In progress</p>
+            <p className="mt-1 font-display text-xl text-ink">{sessionTitle(view.live.session_type)}</p>
+            <p className="text-sm text-ink/65">{formatDay(view.live.session_date, true)}</p>
+            <Link
+              href={`/performance/session/${view.live.id}`}
+              className="mt-4 flex h-12 items-center justify-center rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
+            >
+              Resume workout
+            </Link>
+          </div>
+        ) : null}
+        <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-ink/50">Choose day</p>
+        <div className="grid grid-cols-2 gap-2">
+          {DAYS.map((item) => {
+            const selected = day === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setDay(item.key)}
+                className={cn(
+                  "min-h-[5.25rem] rounded-2xl border px-3 py-3 text-left",
+                  selected ? "border-gold bg-gold/12" : "border-line bg-sand",
+                )}
+              >
+                <span className="block font-display text-xl text-ink">{item.label}</span>
+                <span className="mt-1 block text-sm text-ink/65">{item.subtitle}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => void start()}
+          disabled={starting || Boolean(view.live)}
+          className="mt-3 h-14 w-full rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {starting ? "Creating session…" : view.live ? "Finish or resume first" : "Start workout"}
+        </button>
+        {startError ? (
+          <div className="mt-3">
+            <Notice>{startError}</Notice>
+          </div>
+        ) : null}
+      </section>
 
       <HudPanel eyebrow="Completed sessions" title="Workouts">
         <div className="grid grid-cols-3 gap-2">

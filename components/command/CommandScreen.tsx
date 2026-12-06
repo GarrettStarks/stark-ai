@@ -1,28 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ArcReactor } from "@/components/hud/ArcReactor";
 import { HudPanel, Notice, SegmentRing } from "@/components/hud/HudFrame";
 import { fuelCopy, proteinIsShort, systemLine, trainingCopy } from "@/lib/briefing";
 import { cn } from "@/lib/cn";
-import { foodsOnDay, loadHub, startSession, type HubSnapshot } from "@/lib/data";
-import { chicagoToday, formatDay } from "@/lib/dates";
-import { DAYS, sessionTitle } from "@/lib/program";
+import { foodsOnDay, loadHub, type HubSnapshot } from "@/lib/data";
+import { chicagoToday } from "@/lib/dates";
 import { dueToday, dosesByDay, sumMacros, workoutWindow } from "@/lib/supplements";
 import { metricSeries } from "@/lib/series";
 
 export function CommandScreen() {
-  const router = useRouter();
-  const { profile } = useAuth();
+  const { profile, loading: authLoading, enabledModules } = useAuth();
+  const showFuel = enabledModules.includes("FUL");
+  const showTraining = enabledModules.includes("PRF");
   const firstName = profile.displayName.split(/\s+/)[0] ?? "";
   const [hub, setHub] = useState<HubSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [day, setDay] = useState<(typeof DAYS)[number]["key"]>("A");
-  const [starting, setStarting] = useState(false);
   const today = chicagoToday();
 
   useEffect(() => {
@@ -52,36 +49,28 @@ export function CommandScreen() {
     const mass = metricSeries(hub.metrics).at(-1);
     const status = systemLine({
       linked: hub.linked,
-      live: Boolean(hub.open),
-      proteinShort: proteinIsShort(totals, hub.targets),
-      doseDue: due.length > 0,
-      trainingQuiet: training.in7 === 0,
+      live: showTraining && Boolean(hub.open),
+      proteinShort: showFuel && proteinIsShort(totals, hub.targets),
+      doseDue: showFuel && due.length > 0,
+      trainingQuiet: showTraining && training.in7 === 0,
     });
     return { totals, training, due, mass, status, foods };
-  }, [hub, today]);
+  }, [hub, today, showFuel, showTraining]);
 
-  async function start() {
-    if (hub?.open) {
-      setError("Finish or resume the live session first.");
-      return;
-    }
-    setStarting(true);
-    setError(null);
-    try {
-      const chosen = DAYS.find((item) => item.key === day)!;
-      const session = await startSession(chosen.sessionType);
-      router.push(`/performance/session/${session.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start workout");
-      setStarting(false);
-    }
-  }
-
-  if (loading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
+  if (loading || authLoading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
   if (!hub || !brief) return <div className="px-6 py-10">{error ? <Notice>{error}</Notice> : null}</div>;
 
+  const cards = Number(showFuel) + Number(showTraining);
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)_minmax(0,1fr)] lg:items-start lg:px-8 lg:py-10">
+    <div
+      className={cn(
+        "mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:items-start lg:px-8 lg:py-10",
+        cards === 2 && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)_minmax(0,1fr)]",
+        cards === 1 && "lg:mx-auto lg:max-w-3xl lg:grid-cols-2",
+      )}
+    >
+      {showFuel ? (
       <HudPanel code="FUL" eyebrow="Fuel" title="Today" className="order-2 lg:order-1">
         <div className="flex justify-around gap-2">
           <SegmentRing value={brief.totals.calories} max={hub.targets.calories} label="Calories" unit="kcal" />
@@ -96,8 +85,9 @@ export function CommandScreen() {
           Open fuel
         </Link>
       </HudPanel>
+      ) : null}
 
-      <div className="order-1 flex flex-col items-center lg:order-2">
+      <div className={cn("order-1 flex flex-col items-center", cards === 2 && "lg:order-2", cards === 0 && "mx-auto max-w-md")}>
         <ArcReactor />
         {firstName ? <p className="mt-4 text-lg text-ink">Hi there, {firstName}</p> : null}
         <p
@@ -110,57 +100,9 @@ export function CommandScreen() {
           {brief.status.text}
         </p>
         {!hub.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}
-
-        <div className="mt-6 w-full">
-          {hub.open ? (
-            <div className="mb-4 border border-gold/50 bg-gold/10 px-4 py-4">
-              <p className="text-[10px] uppercase tracking-[0.2em] text-gold-ink">In progress</p>
-              <p className="mt-1 font-display text-xl text-ink">{sessionTitle(hub.open.session_type)}</p>
-              <p className="text-sm text-ink/65">{formatDay(hub.open.session_date, true)}</p>
-              <Link
-                href={`/performance/session/${hub.open.id}`}
-                className="mt-4 flex h-12 items-center justify-center rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
-              >
-                Resume workout
-              </Link>
-            </div>
-          ) : null}
-          <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-ink/50">Choose day</p>
-          <div className="grid grid-cols-2 gap-2">
-            {DAYS.map((item) => {
-              const selected = day === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setDay(item.key)}
-                  className={cn(
-                    "min-h-[5.25rem] rounded-2xl border px-3 py-3 text-left",
-                    selected ? "border-gold bg-gold/12 " : "border-line bg-sand",
-                  )}
-                >
-                  <span className="block font-display text-xl text-ink">{item.label}</span>
-                  <span className="mt-1 block text-sm text-ink/65">{item.subtitle}</span>
-                </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            onClick={() => void start()}
-            disabled={starting || Boolean(hub.open)}
-            className="mt-3 h-14 w-full rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {starting ? "Creating session…" : hub.open ? "Finish or resume first" : "Start workout"}
-          </button>
-          {error ? (
-            <div className="mt-3">
-              <Notice>{error}</Notice>
-            </div>
-          ) : null}
-        </div>
       </div>
 
+      {showTraining ? (
       <HudPanel code="PRF" eyebrow="Performance" title="Training" className="order-3">
         <div className="grid grid-cols-3 gap-2">
           <Stat label="7d" value={String(brief.training.in7)} />
@@ -174,9 +116,10 @@ export function CommandScreen() {
           {brief.mass?.avg7 != null ? ` · 7-day ${brief.mass.avg7.toFixed(1)}` : ""}
         </p>
         <Link href="/performance" className="mt-4 inline-flex text-[11px] uppercase tracking-[0.2em] text-gold-ink">
-          Open performance
+          Open training
         </Link>
       </HudPanel>
+      ) : null}
     </div>
   );
 }
