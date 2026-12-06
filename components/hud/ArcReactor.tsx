@@ -11,11 +11,11 @@ export function ArcReactor({ className, caption = true }: { className?: string; 
       </svg>
       {caption ? (
         <>
-          <p className="mt-3 font-display text-4xl tracking-[0.28em] text-ink">STARK</p>
+          <p className="mt-3 font-display text-4xl tracking-[0.08em] text-ink">STARK</p>
           <p className="mt-1 text-[10px] uppercase tracking-[0.32em] text-ink/45">Personal</p>
         </>
       ) : (
-        <span className="sr-only">Stark</span>
+        <span className="sr-only">STARK</span>
       )}
     </div>
   );

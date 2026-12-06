@@ -55,7 +55,7 @@ export function Mark({ compact = false }: { compact?: boolean }) {
       </svg>
       {compact ? null : (
         <>
-          <p className="mt-3 font-display text-2xl tracking-[0.34em] text-ink">STARK</p>
+          <p className="mt-3 font-display text-2xl tracking-[0.08em] text-ink">STARK</p>
           <p className="mt-1 text-[10px] uppercase tracking-[0.32em] text-ink/45">Personal</p>
         </>
       )}

@@ -19,10 +19,10 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Stark", template: "%s · Stark" },
+  title: { default: "STARK", template: "%s · STARK" },
   description: "A personal assistant for fuel, training, and the rest of the day.",
-  applicationName: "Stark",
-  appleWebApp: { title: "Stark", statusBarStyle: "default" },
+  applicationName: "STARK",
+  appleWebApp: { title: "STARK", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
