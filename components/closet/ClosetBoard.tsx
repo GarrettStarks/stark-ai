@@ -141,9 +141,20 @@ function SelectCircle({
         event.stopPropagation();
         onClick?.();
       }}
-      className="absolute top-2 left-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm"
+      className="absolute top-2 left-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-transparent"
     >
-      <span className={cn("h-4 w-4 rounded-full border-2", checked ? "border-gold bg-gold" : "border-ink/80")} />
+      <span
+        className={cn(
+          "flex h-5 w-5 items-center justify-center rounded-full border",
+          checked ? "border-gold bg-gold text-white" : "border-[#d5d5d5]",
+        )}
+      >
+        {checked ? (
+          <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+            <path d="M5 12.5 9.5 17 19 7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : null}
+      </span>
     </button>
   );
 }

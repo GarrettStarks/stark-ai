@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, type ClosetItem } from "@/lib/closet";
+import { cn } from "@/lib/cn";
 
 const FIELDS: { key: keyof ClosetItem; label: string }[] = [
   { key: "brand", label: "Brand" },
@@ -37,11 +38,15 @@ export function ClosetDetail({ id }: { id: string }) {
   const [pieceError, setPieceError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [setOpen, setSetOpen] = useState(false);
 
   useEffect(() => {
     let cancel = false;
     setItem(null);
     setPieces([]);
+    setActiveId(null);
+    setSetOpen(false);
     setMissing(false);
     setError(null);
     getClosetItem(id)
@@ -59,6 +64,7 @@ export function ClosetDetail({ id }: { id: string }) {
         if (cancel) return;
         setItem(next);
         setPieces(nextPieces);
+        setActiveId(next.id);
         setPhotos(await resolvePhotoMap([next, ...nextPieces]));
       })
       .catch((err: unknown) => {
@@ -106,6 +112,8 @@ export function ClosetDetail({ id }: { id: string }) {
   if (item.tags.length > 0) rows.push({ label: "Tags", value: item.tags.join(", ") });
   const waiting = item.name === "New item" && !item.category;
   const family = [item, ...pieces];
+  const active = family.find((member) => member.id === activeId) ?? item;
+  const others = family.filter((member) => member.id !== active.id);
   const colors = [...new Set(family.map((member) => member.color).filter((color): color is string => Boolean(color)))];
 
   return (
@@ -113,27 +121,28 @@ export function ClosetDetail({ id }: { id: string }) {
       <Link href="/closet" className="self-start text-sm text-gold-ink">
         Closet
       </Link>
-      {pieces.length > 0 ? (
-        <ul className="flex gap-3 overflow-x-auto pb-1">
-          {family.map((member) => (
-            <li key={member.id} className="w-40 shrink-0">
-              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-                <PiecePhoto src={photos.get(member.id)} />
-              </div>
-              <p className="mt-2 truncate text-sm text-ink">{member.name}</p>
-              <p className="truncate text-xs text-ink/50">{member.color ?? member.subcategory ?? member.category}</p>
+      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+        <PiecePhoto src={photos.get(active.id)} />
+      </div>
+      {others.length > 0 ? (
+        <ul className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {others.map((member) => (
+            <li key={member.id} className="w-16 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveId(member.id)}
+                aria-label={[member.color, member.name].filter(Boolean).join(", ")}
+                className="block w-full"
+              >
+                <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                  <PiecePhoto src={photos.get(member.id)} />
+                </div>
+                <p className="mt-1 truncate text-center text-[11px] text-ink/55">{member.color ?? member.name}</p>
+              </button>
             </li>
           ))}
         </ul>
-      ) : (
-        <div className="overflow-hidden rounded-2xl border border-line bg-white">
-          {photos.get(item.id) ? (
-            <img src={photos.get(item.id)} alt="" referrerPolicy="no-referrer" className="aspect-square w-full object-contain" />
-          ) : (
-            <div className="flex aspect-square items-center justify-center text-sm text-ink/35">No photo</div>
-          )}
-        </div>
-      )}
+      ) : null}
       <div>
         <h1 className="font-display text-3xl text-ink">{item.name}</h1>
         <p className="mt-1 text-sm text-ink/55">
@@ -144,31 +153,55 @@ export function ClosetDetail({ id }: { id: string }) {
       {waiting ? <p className="text-sm leading-relaxed text-ink/60">Details will be added after the photo is reviewed.</p> : null}
       {pieces.length > 0 ? (
         <section>
-          <h2 className="text-xs uppercase tracking-[0.14em] text-ink/45">In this set</h2>
-          {pieceError ? <p className="mt-2 text-sm text-alert">{pieceError}</p> : null}
-          <ul className="mt-1 divide-y divide-line border-b border-line">
-            {pieces.map((piece) => (
-              <li key={piece.id} className="flex items-center gap-3 py-3">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
-                  <PiecePhoto src={photos.get(piece.id)} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-ink">{piece.name}</p>
-                  <p className="truncate text-xs text-ink/50">
-                    {[piece.color, piece.subcategory ?? piece.category].filter(Boolean).join(" · ")}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={removingId === piece.id}
-                  onClick={() => void removePiece(piece.id)}
-                  className="text-sm text-gold-ink disabled:opacity-40"
-                >
-                  {removingId === piece.id ? "Removing…" : "Remove"}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <button
+            type="button"
+            aria-expanded={setOpen}
+            onClick={() => setSetOpen((open) => !open)}
+            className="flex w-full items-center justify-between gap-3 py-1"
+          >
+            <span className="text-xs uppercase tracking-[0.14em] text-ink/45">In this set</span>
+            <span className="flex items-center gap-2 text-xs text-ink/45">
+              {pieces.length}
+              <svg
+                viewBox="0 0 24 24"
+                className={cn("h-4 w-4 transition-transform", setOpen && "rotate-180")}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+          </button>
+          {setOpen ? (
+            <>
+              {pieceError ? <p className="mt-2 text-sm text-alert">{pieceError}</p> : null}
+              <ul className="mt-1 divide-y divide-line border-b border-line">
+                {pieces.map((piece) => (
+                  <li key={piece.id} className="flex items-center gap-3 py-3">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                      <PiecePhoto src={photos.get(piece.id)} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-ink">{piece.name}</p>
+                      <p className="truncate text-xs text-ink/50">
+                        {[piece.color, piece.subcategory ?? piece.category].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={removingId === piece.id}
+                      onClick={() => void removePiece(piece.id)}
+                      className="text-sm text-gold-ink disabled:opacity-40"
+                    >
+                      {removingId === piece.id ? "Removing…" : "Remove"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </section>
       ) : null}
       {item.product_url ? (
