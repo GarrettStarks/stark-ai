@@ -3,38 +3,29 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { cn } from "@/lib/cn";
-import { MODULES, moduleIsCurrent } from "@/lib/modules";
-
-const LABELS: Record<string, string> = {
-  "/": "Home",
-  "/vitals": "Vitals",
-  "/fuel": "Fuel",
-  "/performance": "Training",
-  "/operations": "Tasks",
-  "/assets": "Assets",
-  "/treasury": "Money",
-  "/protocols": "Habits",
-  "/intel": "Notes",
-};
+import { MODULES, NAV_LABELS, moduleIsCurrent } from "@/lib/modules";
 
 export function ModuleDock() {
   const pathname = usePathname();
+  const { loading, enabledModules } = useAuth();
   const currentRef = useRef<HTMLAnchorElement>(null);
+  const enabled = new Set(enabledModules);
 
   useEffect(() => {
     currentRef.current?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [pathname]);
   const items = [
-    ...MODULES.map((mod) => ({
+    ...MODULES.filter((mod) => mod.code === "CMD" || (!loading && enabled.has(mod.code))).map((mod) => ({
       href: mod.href,
-      label: LABELS[mod.href] ?? mod.name,
+      label: NAV_LABELS[mod.href] ?? mod.name,
       current: moduleIsCurrent(mod.href, pathname),
       icon: iconFor(mod.href),
     })),
     {
       href: "/account",
-      label: "Account",
+      label: NAV_LABELS["/account"],
       current: moduleIsCurrent("/account", pathname),
       icon: iconFor("/account"),
     },

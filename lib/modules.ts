@@ -66,6 +66,45 @@ export const MODULES = [
 
 export type ModuleCode = (typeof MODULES)[number]["code"];
 
+export const NAV_LABELS: Record<string, string> = {
+  "/": "Home",
+  "/vitals": "Vitals",
+  "/fuel": "Fuel",
+  "/performance": "Training",
+  "/operations": "Tasks",
+  "/assets": "Assets",
+  "/treasury": "Money",
+  "/protocols": "Habits",
+  "/intel": "Notes",
+  "/account": "Account",
+};
+
+const TOGGLEABLE_CODES = new Set<ModuleCode>(MODULES.filter((mod) => mod.code !== "CMD").map((mod) => mod.code));
+
+export const DEFAULT_ENABLED_MODULES: ModuleCode[] = ["FUL"];
+
+export function toggleableModules() {
+  return MODULES.filter((mod) => mod.code !== "CMD");
+}
+
+export function enabledModulesFromMetadata(metadata: Record<string, unknown> | undefined | null): ModuleCode[] {
+  if (!metadata || !Object.prototype.hasOwnProperty.call(metadata, "modules")) {
+    return [...DEFAULT_ENABLED_MODULES];
+  }
+  return sanitizeModules(metadata.modules);
+}
+
+export function sanitizeModules(value: unknown): ModuleCode[] {
+  if (!Array.isArray(value)) return [];
+  const picked = new Set<ModuleCode>();
+  for (const item of value) {
+    if (typeof item === "string" && TOGGLEABLE_CODES.has(item as ModuleCode)) picked.add(item as ModuleCode);
+  }
+  return toggleableModules()
+    .map((mod) => mod.code)
+    .filter((code) => picked.has(code));
+}
+
 export function moduleByCode(code: ModuleCode) {
   return MODULES.find((mod) => mod.code === code)!;
 }

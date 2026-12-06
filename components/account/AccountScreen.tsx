@@ -6,11 +6,13 @@ import { GoldButton } from "@/components/auth/AuthChrome";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { authError } from "@/lib/auth-path";
 import { personalLogsReady } from "@/lib/data";
+import { NAV_LABELS, toggleableModules, type ModuleCode } from "@/lib/modules";
+import { cn } from "@/lib/cn";
 import { getSupabase } from "@/lib/supabase/browser";
 
 export function AccountScreen({ reset = false }: { reset?: boolean }) {
   const router = useRouter();
-  const { profile, refresh } = useAuth();
+  const { profile, loading, enabledModules, setModuleEnabled, refresh } = useAuth();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(profile.displayName);
   const [email, setEmail] = useState(profile.email);
@@ -21,6 +23,7 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [logsReady, setLogsReady] = useState<boolean | null>(null);
+  const [moduleError, setModuleError] = useState<string | null>(null);
 
   useEffect(() => {
     setName(profile.displayName);
@@ -80,6 +83,16 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
     setSaved(emailChanged ? "Saved. Confirm the new email from the link we sent." : "Saved.");
     setPending(false);
     router.refresh();
+  }
+
+  async function toggleModule(code: ModuleCode, enabled: boolean) {
+    setModuleError(null);
+    try {
+      await setModuleEnabled(code, enabled);
+      setModuleError(null);
+    } catch (err) {
+      setModuleError(err instanceof Error ? err.message : "Couldn't update modules.");
+    }
   }
 
   async function signOut() {
@@ -143,6 +156,55 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
           {pending ? "Saving…" : "Save"}
         </GoldButton>
       </form>
+
+      <section className="mt-10">
+        <h2 className="font-display text-2xl text-ink">Modules</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink/55">
+          Choose what shows in the menu. Home and Account stay on.
+        </p>
+        {loading ? <p className="mt-4 text-sm text-ink/55">Loading…</p> : null}
+        <ul className={cn("mt-4 divide-y divide-line border-y border-line", loading && "hidden")}>
+          {toggleableModules().map((mod) => {
+            const on = enabledModules.includes(mod.code);
+            const label = NAV_LABELS[mod.href] ?? mod.name;
+            return (
+              <li key={mod.code} className="flex items-center justify-between gap-4 py-3">
+                <div>
+                  <p id={`module-${mod.code}`} className="text-base text-ink">
+                    {label}
+                  </p>
+                  <p className="text-sm text-ink/50">{mod.blurb}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  aria-labelledby={`module-${mod.code}`}
+                  disabled={!profile.id}
+                  onClick={() => void toggleModule(mod.code, !on)}
+                  className={cn(
+                    "relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40",
+                    on ? "bg-gold" : "bg-line",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform",
+                      on && "translate-x-5",
+                    )}
+                  />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {moduleError ? (
+          <p className="mt-3 text-sm text-alert" role="alert">
+            {moduleError}
+          </p>
+        ) : null}
+      </section>
     </div>
   );
 }
