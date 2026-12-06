@@ -9,6 +9,21 @@ import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
 type View = "card" | "list";
+type Screen = "closet" | "orders" | "returns";
+
+const SCREENS: { id: Screen; label: string }[] = [
+  { id: "closet", label: "Closet" },
+  { id: "orders", label: "Orders" },
+  { id: "returns", label: "Returns" },
+];
+
+function onOrder(item: ClosetItem) {
+  return item.status === "ordered" || item.status === "shipped";
+}
+
+function inCloset(item: ClosetItem) {
+  return !onOrder(item) && item.status !== "returned";
+}
 
 function uniqueValues(values: Array<string | null>): string[] {
   return [...new Set(values.filter((value): value is string => Boolean(value)))].sort((a, b) =>
@@ -191,6 +206,7 @@ export function ClosetBoard() {
   const [category, setCategory] = useState("all");
   const [tag, setTag] = useState("all");
   const [view, setView] = useState<View>("card");
+  const [screen, setScreen] = useState<Screen>("closet");
   const [error, setError] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [sheetItem, setSheetItem] = useState<ClosetItem | null>(null);
@@ -236,11 +252,27 @@ export function ClosetBoard() {
     childrenByParent.set(item.bundle_parent_id, group);
   }
   const shown = items.filter((item) => {
-    if (item.bundle_parent_id) return false;
+    if (screen === "orders") {
+      if (!onOrder(item)) return false;
+      const parent = item.bundle_parent_id ? items.find((row) => row.id === item.bundle_parent_id) : null;
+      if (parent && onOrder(parent)) return false;
+      const family = item.bundle_parent_id ? [item] : [item, ...(childrenByParent.get(item.id) ?? [])];
+      return family.some((member) => onOrder(member) && matchesFilter(member, person, brand, category, tag));
+    }
+    if (screen === "returns") return item.status === "returned" && matchesFilter(item, person, brand, category, tag);
+    if (!inCloset(item) || item.bundle_parent_id) return false;
     if (item.id === bundleMasterId) return true;
     const family = [item, ...(childrenByParent.get(item.id) ?? [])];
-    return family.some((member) => matchesFilter(member, person, brand, category, tag));
+    return family.some((member) => inCloset(member) && matchesFilter(member, person, brand, category, tag));
   });
+  const screenCount = items.filter((item) => {
+    if (screen === "orders") {
+      if (!onOrder(item)) return false;
+      const parent = item.bundle_parent_id ? items.find((row) => row.id === item.bundle_parent_id) : null;
+      return !parent || !onOrder(parent);
+    }
+    return screen === "returns" ? item.status === "returned" : inCloset(item) && !item.bundle_parent_id;
+  }).length;
 
   function toggleSelected(id: string) {
     setSelected((current) => {
@@ -307,24 +339,57 @@ export function ClosetBoard() {
     return <SelectCircle checked={false} label={`Actions for ${item.name}`} onClick={() => setSheetItem(item)} />;
   }
 
+  function openScreen(next: Screen) {
+    setScreen(next);
+    if (next !== "closet") cancelBundle();
+  }
+
   const choosing = bundleMasterId !== null;
+  const blurb =
+    choosing
+      ? "Choose the other colors and pieces."
+      : screen === "orders"
+        ? "Pieces on the way. Keep one to add it to the closet."
+        : screen === "returns"
+          ? "Pieces you're sending back."
+          : "Clothes, shoes, jewelry, and everything else you already own.";
 
   return (
     <div className={cn("mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 lg:px-8", choosing && "pb-28")}>
       <header>
         <h1 className="font-display text-3xl text-ink">Closet</h1>
-        <p className="mt-1 text-sm text-ink/60">
-          {choosing ? "Choose the other colors and pieces." : "Clothes, shoes, jewelry, and everything else you already own."}
-        </p>
+        <p className="mt-1 text-sm text-ink/60">{blurb}</p>
       </header>
       {choosing ? null : (
-        <button
-          type="button"
-          onClick={() => setCapturing(true)}
-          className="h-12 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
-        >
-          Add item
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
+            {SCREENS.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={screen === entry.id}
+                onClick={() => openScreen(entry.id)}
+                className={cn(
+                  "h-10 shrink-0 border-b-2 text-sm",
+                  screen === entry.id ? "border-gold text-ink" : "border-transparent text-ink/45",
+                )}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-label="Add item"
+            onClick={() => setCapturing(true)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center text-ink"
+          >
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">
@@ -351,7 +416,15 @@ export function ClosetBoard() {
         <FilterSelect label="Tags" value={tag} options={tags} format={titleCase} onChange={setTag} />
       </div>
       {shown.length === 0 ? (
-        <p className="py-10 text-sm text-ink/55">{items.length === 0 ? "Nothing here yet. Add the first photo." : "Nothing in this filter."}</p>
+        <p className="py-10 text-sm text-ink/55">
+          {screenCount === 0
+            ? screen === "orders"
+              ? "Nothing on order."
+              : screen === "returns"
+                ? "Nothing to return."
+                : "Nothing here yet. Add the first photo."
+            : "Nothing in this filter."}
+        </p>
       ) : view === "card" || choosing ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {shown.map((item) => {
@@ -366,7 +439,7 @@ export function ClosetBoard() {
             );
             return (
               <li key={item.id} className="relative">
-                {circleFor(item)}
+                {screen === "closet" ? circleFor(item) : null}
                 {choosing ? <div>{body}</div> : <Link href={`/closet/${item.id}`} className="block">{body}</Link>}
               </li>
             );

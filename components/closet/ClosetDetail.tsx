@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, type ClosetItem } from "@/lib/closet";
+import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, setClosetStatus, type ClosetItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 const FIELDS: { key: keyof ClosetItem; label: string }[] = [
@@ -40,6 +40,8 @@ export function ClosetDetail({ id }: { id: string }) {
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [setOpen, setSetOpen] = useState(false);
+  const [deciding, setDeciding] = useState<"owned" | "returned" | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancel = false;
@@ -74,6 +76,24 @@ export function ClosetDetail({ id }: { id: string }) {
       cancel = true;
     };
   }, [id, router]);
+
+  async function decide(status: "owned" | "returned") {
+    if (!item) return;
+    const waiting = [item, ...pieces].filter((member) => member.status === "ordered" || member.status === "shipped");
+    if (waiting.length === 0) return;
+    setDeciding(status);
+    setDecisionError(null);
+    try {
+      await setClosetStatus(waiting.map((member) => member.id), status);
+      const moved = new Set(waiting.map((member) => member.id));
+      if (moved.has(item.id)) setItem({ ...item, status });
+      setPieces((current) => current.map((piece) => (moved.has(piece.id) ? { ...piece, status } : piece)));
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : "Couldn't update that item.");
+    } finally {
+      setDeciding(null);
+    }
+  }
 
   async function removePiece(childId: string) {
     setRemovingId(childId);
@@ -115,6 +135,7 @@ export function ClosetDetail({ id }: { id: string }) {
   const active = family.find((member) => member.id === activeId) ?? item;
   const others = family.filter((member) => member.id !== active.id);
   const colors = [...new Set(family.map((member) => member.color).filter((color): color is string => Boolean(color)))];
+  const arriving = family.some((member) => member.status === "ordered" || member.status === "shipped");
 
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 py-6">
@@ -149,6 +170,27 @@ export function ClosetDetail({ id }: { id: string }) {
           {item.belongs_to} · {item.status}
         </p>
       </div>
+      {arriving ? (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={deciding !== null}
+            onClick={() => void decide("owned")}
+            className="h-12 flex-1 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+          >
+            {deciding === "owned" ? "Keeping…" : "Keep"}
+          </button>
+          <button
+            type="button"
+            disabled={deciding !== null}
+            onClick={() => void decide("returned")}
+            className="h-12 flex-1 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+          >
+            {deciding === "returned" ? "Returning…" : "Return"}
+          </button>
+        </div>
+      ) : null}
+      {decisionError ? <p className="text-sm text-alert">{decisionError}</p> : null}
       {pieces.length > 0 && colors.length > 0 ? <p className="text-sm text-ink/70">{colors.join(", ")}</p> : null}
       {waiting ? <p className="text-sm leading-relaxed text-ink/60">Details will be added after the photo is reviewed.</p> : null}
       {pieces.length > 0 ? (

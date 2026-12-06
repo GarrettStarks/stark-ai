@@ -148,6 +148,14 @@ export async function detachFromBundle(childId: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export async function setClosetStatus(ids: string | string[], status: "owned" | "returned"): Promise<void> {
+  const list = [ids].flat();
+  if (list.length === 0) return;
+  const supabase = client();
+  const { error } = await supabase.from("closet_items").update({ status }).in("id", list);
+  if (error) throw new Error(error.message);
+}
+
 export async function resolvePhoto(value: string | null): Promise<string | null> {
   if (!value) return null;
   if (remotePhoto(value)) return value;
