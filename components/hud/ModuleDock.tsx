@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { cn } from "@/lib/cn";
-import { MODULES, NAV_LABELS, moduleIsCurrent } from "@/lib/modules";
+import { MODULES, navLabel, moduleIsCurrent } from "@/lib/modules";
 
 export function ModuleDock() {
   const pathname = usePathname();
@@ -19,13 +19,13 @@ export function ModuleDock() {
   const items = [
     ...MODULES.filter((mod) => mod.code === "CMD" || (!loading && enabled.has(mod.code))).map((mod) => ({
       href: mod.href,
-      label: NAV_LABELS[mod.href] ?? mod.name,
+      label: navLabel(mod.href),
       current: moduleIsCurrent(mod.href, pathname),
       icon: iconFor(mod.href),
     })),
     {
       href: "/account",
-      label: NAV_LABELS["/account"],
+      label: navLabel("/account"),
       current: moduleIsCurrent("/account", pathname),
       icon: iconFor("/account"),
     },

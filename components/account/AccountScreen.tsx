@@ -6,7 +6,7 @@ import { GoldButton } from "@/components/auth/AuthChrome";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { authError } from "@/lib/auth-path";
 import { personalLogsReady } from "@/lib/data";
-import { NAV_LABELS, toggleableModules, type ModuleCode } from "@/lib/modules";
+import { navLabel, toggleableModules, type ModuleCode } from "@/lib/modules";
 import { cn } from "@/lib/cn";
 import { getSupabase } from "@/lib/supabase/browser";
 
@@ -166,7 +166,7 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
         <ul className={cn("mt-4 divide-y divide-line border-y border-line", loading && "hidden")}>
           {toggleableModules().map((mod) => {
             const on = enabledModules.includes(mod.code);
-            const label = NAV_LABELS[mod.href] ?? mod.name;
+            const label = navLabel(mod.href);
             return (
               <li key={mod.code} className="flex items-center justify-between gap-4 py-3">
                 <div>

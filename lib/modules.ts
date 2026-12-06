@@ -83,6 +83,13 @@ const TOGGLEABLE_CODES = new Set<ModuleCode>(MODULES.filter((mod) => mod.code !=
 
 export const DEFAULT_ENABLED_MODULES: ModuleCode[] = ["FUL"];
 
+export function navLabel(href: string) {
+  const name = NAV_LABELS[href] ?? href;
+  const mod = MODULES.find((item) => item.href === href);
+  if (mod && !mod.live) return `${name} (Coming Soon)`;
+  return name;
+}
+
 export function toggleableModules() {
   return MODULES.filter((mod) => mod.code !== "CMD");
 }
