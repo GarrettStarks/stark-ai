@@ -11,7 +11,7 @@ const PAD = { left: 42, right: 8, top: 12, bottom: 26 };
 const PROTEIN = "#f59e0b";
 const CARBS = "#60a5fa";
 const FAT = "#f472b6";
-const AVERAGE = "rgba(197,206,214,0.72)";
+const AVERAGE = "rgba(90,74,48,0.72)";
 
 type Active = { index: number; x: number };
 
@@ -29,7 +29,7 @@ export function NutritionCharts({
   onSelect: (day: string) => void;
 }) {
   if (series.length === 0) {
-    return <p className="text-sm text-silver/60">No food logged in this window.</p>;
+    return <p className="text-sm text-ink/55">No food logged in this window.</p>;
   }
 
   return (
@@ -40,15 +40,15 @@ export function NutritionCharts({
         series={series}
         valueKey="calories"
         avgKey="calAvg"
-        color="#3ec6ff"
+        color="#b68b3a"
         target={calorieTarget}
         unit="kcal"
         selected={selected}
         onSelect={onSelect}
         legend={[
-          { label: "Calories", color: "#3ec6ff" },
+          { label: "Calories", color: "#b68b3a" },
           { label: "7d avg", color: AVERAGE, dashed: true },
-          { label: "Target", color: "#3ec6ff", dashed: true },
+          { label: "Target", color: "#b68b3a", dashed: true },
         ]}
       />
       <TrendChart
@@ -258,8 +258,8 @@ function ChartSurface({
           const y = yAt(tick, domain);
           return (
             <g key={tick}>
-              <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y} y2={y} stroke="rgba(255,255,255,0.06)" />
-              <text x={PAD.left - 6} y={y + 4} textAnchor="end" fill="rgba(197,206,214,0.55)" fontSize={15}>
+              <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y} y2={y} stroke="rgba(20,20,20,0.08)" />
+              <text x={PAD.left - 6} y={y + 4} textAnchor="end" fill="rgba(40,36,30,0.55)" fontSize={15}>
                 {formatTick(tick, unit)}
               </text>
             </g>
@@ -271,7 +271,7 @@ function ChartSurface({
             x2={xAt(selectedIndex, series.length)}
             y1={PAD.top}
             y2={HEIGHT - PAD.bottom}
-            stroke="#3ec6ff"
+            stroke="#b68b3a"
             strokeOpacity={0.35}
           />
         ) : null}
@@ -282,7 +282,7 @@ function ChartSurface({
             x={xAt(index, series.length)}
             y={HEIGHT - 6}
             textAnchor={index === 0 ? "start" : index === series.length - 1 ? "end" : "middle"}
-            fill="rgba(197,206,214,0.55)"
+            fill="rgba(40,36,30,0.55)"
             fontSize={15}
           >
             {series[index].label}
@@ -291,10 +291,10 @@ function ChartSurface({
       </svg>
       {hover && hoverRows.length > 0 ? (
         <div
-          className="pointer-events-none absolute top-2 z-10 border border-white/15 bg-[#07111d]/95 px-2 py-1.5 text-[11px] text-silver"
+          className="pointer-events-none absolute top-2 z-10 rounded-lg border border-line bg-white px-2 py-1.5 text-[11px] text-ink shadow-sm"
           style={{ left: `${(active!.x / WIDTH) * 100}%`, transform: active!.x > WIDTH * 0.62 ? "translateX(-110%)" : "translateX(8px)" }}
         >
-          <p className="text-white">{hover.label}</p>
+          <p className="text-ink">{hover.label}</p>
           {hoverRows.map((row) => (
             <p key={row.label} className="tabular-nums">
               <span style={{ color: row.color }}>{row.label}</span> {row.value}
@@ -308,7 +308,7 @@ function ChartSurface({
 
 function Legend({ items }: { items: LegendItem[] }) {
   return (
-    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-silver/65">
+    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink/60">
       {items.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-1.5">
           <span

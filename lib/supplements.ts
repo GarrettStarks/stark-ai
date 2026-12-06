@@ -14,10 +14,10 @@ export function compoundShort(name: string): string {
 }
 
 const COLORS: Record<string, string> = {
-  trt: "#f59e0b",
-  cjc: "#2dd4bf",
-  cre: "#a78bfa",
-  vitd: "#60a5fa",
+  trt: "#8c6a2f",
+  cjc: "#3f3a34",
+  cre: "#8d7350",
+  vitd: "#6e5b3e",
 };
 
 export function compoundColor(name: string): string {

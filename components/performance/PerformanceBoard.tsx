@@ -65,23 +65,23 @@ export function PerformanceBoard() {
     });
   }
 
-  if (loading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-silver/70">ACQUIRING TELEMETRY…</p>;
+  if (loading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
   if (error || !data || !view) return <p className="px-4 py-8 text-sm text-alert">{error ?? "Failed to load performance"}</p>;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
       <header>
-        <p className="text-[10px] uppercase tracking-[0.28em] text-cyan">PRF · Performance</p>
-        <h1 className="mt-1 font-display text-3xl tracking-[0.12em] text-white">Training</h1>
-        <p className="mt-1 text-sm text-silver/65">Completed sessions · America/Chicago</p>
-        {!data.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">FIXTURE TELEMETRY · WRITES OFFLINE</p> : null}
+        <p className="text-[10px] uppercase tracking-[0.28em] text-gold-ink">PRF · Performance</p>
+        <h1 className="mt-1 font-display text-3xl tracking-[0.12em] text-ink">Training</h1>
+        <p className="mt-1 text-sm text-ink/60">Completed sessions · America/Chicago</p>
+        {!data.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}
       </header>
 
       {view.live ? (
-        <Link href={`/performance/session/${view.live.id}`} className="border border-cyan/40 bg-cyan/10 px-4 py-4">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-cyan">Session live</p>
-          <p className="mt-1 font-display text-xl text-white">{sessionTitle(view.live.session_type)}</p>
-          <p className="text-sm text-silver/70">{formatDay(view.live.session_date, true)} · Resume</p>
+        <Link href={`/performance/session/${view.live.id}`} className="border border-gold/50 bg-gold/10 px-4 py-4">
+          <p className="text-[10px] uppercase tracking-[0.2em] text-gold-ink">Session live</p>
+          <p className="mt-1 font-display text-xl text-ink">{sessionTitle(view.live.session_type)}</p>
+          <p className="text-sm text-ink/65">{formatDay(view.live.session_date, true)} · Resume</p>
         </Link>
       ) : null}
 
@@ -91,13 +91,13 @@ export function PerformanceBoard() {
           <Stat label="28d" value={String(view.training.in28)} />
           <Stat label="/wk avg" value={view.training.perWeek.toFixed(1)} />
         </div>
-        <p className="mt-3 text-sm text-silver/85">{trainingCopy(view.training.in7, view.training.perWeek)}</p>
+        <p className="mt-3 text-sm text-ink/80">{trainingCopy(view.training.in7, view.training.perWeek)}</p>
         <div className="mt-4 flex h-24 items-end gap-2">
           {view.training.buckets.map((bucket) => (
             <div key={bucket.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-              <span className="text-xs tabular-nums text-silver/70">{bucket.count}</span>
-              <span className="w-full bg-cyan/80" style={{ height: `${Math.max(6, (bucket.count / view.peak) * 100)}%` }} />
-              <span className="text-[10px] uppercase tracking-wider text-silver/50">{bucket.label}</span>
+              <span className="text-xs tabular-nums text-ink/65">{bucket.count}</span>
+              <span className="w-full bg-gold" style={{ height: `${Math.max(6, (bucket.count / view.peak) * 100)}%` }} />
+              <span className="text-[10px] uppercase tracking-wider text-ink/45">{bucket.label}</span>
             </div>
           ))}
         </div>
@@ -105,15 +105,15 @@ export function PerformanceBoard() {
 
       <HudPanel eyebrow="Completed versus the A / B / C days you actually logged" title="Month">
         <div className="mb-3 flex items-center justify-between">
-          <button type="button" className="h-10 w-10 border border-white/10" onClick={() => shift(-1)} aria-label="Previous month">
+          <button type="button" className="h-10 w-10 rounded-full border border-line" onClick={() => shift(-1)} aria-label="Previous month">
             ‹
           </button>
-          <p className="font-display text-white">{formatMonth(cursor.year, cursor.month0)}</p>
-          <button type="button" className="h-10 w-10 border border-white/10" onClick={() => shift(1)} aria-label="Next month">
+          <p className="font-display text-ink">{formatMonth(cursor.year, cursor.month0)}</p>
+          <button type="button" className="h-10 w-10 rounded-full border border-line" onClick={() => shift(1)} aria-label="Next month">
             ›
           </button>
         </div>
-        <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] uppercase tracking-wider text-silver/45">
+        <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] uppercase tracking-wider text-ink/40">
           {["S", "M", "T", "W", "T", "F", "S"].map((label, index) => (
             <div key={`${label}-${index}`}>{label}</div>
           ))}
@@ -127,27 +127,27 @@ export function PerformanceBoard() {
                 key={cell.day}
                 className={cn(
                   "flex min-h-12 flex-col border p-1",
-                  cell.day === today ? "border-cyan/50 bg-cyan/10" : "border-white/8 bg-black/20",
+                  cell.day === today ? "border-gold/70 bg-gold/10" : "border-line bg-white",
                 )}
               >
-                <span className={cn("text-[10px] tabular-nums", cell.day === today ? "text-cyan" : "text-silver/45")}>
+                <span className={cn("text-[10px] tabular-nums", cell.day === today ? "text-gold-ink" : "text-ink/40")}>
                   {Number(cell.day.slice(8))}
                 </span>
-                <span className="font-display text-[11px] tracking-wider text-cyan">{letters.join("")}</span>
+                <span className="font-display text-[11px] tracking-wider text-gold-ink">{letters.join("")}</span>
               </div>
             );
           })}
         </div>
-        <p className="mt-3 text-[11px] text-silver/50">A push · B pull · C legs · X catch-up. Empty days were not logged.</p>
+        <p className="mt-3 text-[11px] text-ink/45">A push · B pull · C legs · X catch-up. Empty days were not logged.</p>
       </HudPanel>
 
       <HudPanel eyebrow="Body weight from body_metrics" title="Mass">
         <MassChart series={view.series} />
-        <p className="mt-3 text-sm tabular-nums text-silver">
+        <p className="mt-3 text-sm tabular-nums text-ink/75">
           {view.latest?.weight != null ? `${view.latest.weight.toFixed(1)} lb` : "No body metrics logged yet."}
           {view.latest?.avg7 != null ? ` · 7-day ${view.latest.avg7.toFixed(1)}` : ""}
         </p>
-        <p className="mt-1 text-sm text-silver/70">
+        <p className="mt-1 text-sm text-ink/65">
           {view.waist?.waist != null ? `Waist ${view.waist.waist.toFixed(1)} in` : "No waist measurement yet."}
         </p>
       </HudPanel>
@@ -157,9 +157,9 @@ export function PerformanceBoard() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border border-white/10 px-2 py-3 text-center">
-      <p className="font-display text-2xl tabular-nums text-white">{value}</p>
-      <p className="text-[10px] uppercase tracking-[0.16em] text-silver/55">{label}</p>
+    <div className="border border-line px-2 py-3 text-center">
+      <p className="font-display text-2xl tabular-nums text-ink">{value}</p>
+      <p className="text-[10px] uppercase tracking-[0.16em] text-ink/50">{label}</p>
     </div>
   );
 }
@@ -187,8 +187,8 @@ function MassChart({ series }: { series: ReturnType<typeof metricSeries> }) {
     .join(" ");
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="h-28 w-full" role="img" aria-label="Weight over time">
-      <polyline fill="none" stroke="rgba(197,206,214,0.35)" strokeWidth="1.5" points={avgLine} />
-      <polyline fill="none" stroke="#3ec6ff" strokeWidth="2" points={weightLine} />
+      <polyline fill="none" stroke="rgba(90,74,48,0.45)" strokeWidth="1.5" points={avgLine} />
+      <polyline fill="none" stroke="#b68b3a" strokeWidth="2" points={weightLine} />
     </svg>
   );
 }

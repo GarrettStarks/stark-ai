@@ -184,13 +184,13 @@ export function SessionLogger({ id }: { id: string }) {
     }
   }
 
-  if (loading) return <p className="px-4 py-16 text-sm tracking-[0.18em] text-silver/70">LOADING SESSION…</p>;
+  if (loading) return <p className="px-4 py-16 text-sm tracking-[0.18em] text-ink/65">Loading session…</p>;
   if (missing || !session) {
     return (
       <main className="mx-auto max-w-lg px-4 py-10">
         <p className="text-alert">{error ?? "Session not found"}</p>
-        <Link href="/" className="mt-4 inline-block text-cyan">
-          ← Command
+        <Link href="/" className="mt-4 inline-block text-gold-ink">
+          ← Home
         </Link>
       </main>
     );
@@ -201,14 +201,14 @@ export function SessionLogger({ id }: { id: string }) {
   return (
     <main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-52 pt-6">
       <header className="mb-5">
-        <Link href="/" className="text-sm text-cyan">
-          ← Command
+        <Link href="/" className="text-sm text-gold-ink">
+          ← Home
         </Link>
-        <h1 className="mt-2 font-display text-3xl text-white">{sessionTitle(session.session_type)}</h1>
-        <p className="mt-1 text-sm capitalize text-silver/70">
+        <h1 className="mt-2 font-display text-3xl text-ink">{sessionTitle(session.session_type)}</h1>
+        <p className="mt-1 text-sm capitalize text-ink/65">
           {formatDay(session.session_date, true)} · {session.status.replace("_", " ")}
         </p>
-        <p className="mt-1 font-mono text-[10px] text-silver/40">session {session.id}</p>
+        <p className="mt-1 font-mono text-[10px] text-ink/35">session {session.id}</p>
       </header>
       {error ? (
         <div className="mb-4">
@@ -216,22 +216,22 @@ export function SessionLogger({ id }: { id: string }) {
         </div>
       ) : null}
       {completed && summary ? (
-        <section className="mb-6 border border-cyan/35 bg-cyan/10 p-4">
+        <section className="mb-6 border border-gold/40 bg-gold/10 p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg text-white">Session summary</h2>
-            <button type="button" onClick={() => void copySummary()} className="h-10 bg-cyan px-4 text-sm font-bold text-[#041018]">
+            <h2 className="font-display text-lg text-ink">Session summary</h2>
+            <button type="button" onClick={() => void copySummary()} className="h-10 rounded-full bg-gold px-4 text-sm font-semibold text-white">
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
-          <pre className="overflow-x-auto whitespace-pre-wrap bg-black/30 p-3 font-mono text-xs leading-relaxed text-silver">{summary}</pre>
-          <Link href="/" className="mt-4 flex h-12 items-center justify-center bg-white/10 text-sm font-semibold text-white">
+          <pre className="overflow-x-auto whitespace-pre-wrap bg-sand p-3 font-mono text-xs leading-relaxed text-ink/75">{summary}</pre>
+          <Link href="/" className="mt-4 flex h-12 items-center justify-center rounded-full bg-sand text-sm font-semibold text-ink">
             Back to command
           </Link>
         </section>
       ) : null}
-      {warmup ? <p className="mb-4 border border-white/10 bg-white/[0.03] px-3 py-3 text-sm leading-snug text-silver/75">{warmup}</p> : null}
+      {warmup ? <p className="mb-4 border border-line bg-sand px-3 py-3 text-sm leading-snug text-ink/70">{warmup}</p> : null}
       {exercises.length === 0 ? (
-        <p className="text-sm text-silver/70">
+        <p className="text-sm text-ink/65">
           No program mapped for session type &quot;{session.session_type}&quot;. You can still view logged sets below.
         </p>
       ) : (
@@ -258,7 +258,7 @@ export function SessionLogger({ id }: { id: string }) {
           type="button"
           onClick={() => void finish()}
           disabled={completing}
-          className="mt-6 h-14 w-full border border-white/15 bg-silver text-lg font-bold text-[#071018] disabled:opacity-50"
+          className="mt-6 h-14 w-full rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-50"
         >
           {completing ? "Completing…" : "Complete session"}
         </button>

@@ -15,18 +15,14 @@ export function HudPanel({
   className?: string;
 }) {
   return (
-    <section className={cn("relative bg-ink/80 px-4 py-4 shadow-[inset_0_0_0_1px_rgba(62,198,255,0.28)]", className)}>
-      <span aria-hidden className="absolute left-0 top-0 h-3 w-3 border-l border-t border-cyan" />
-      <span aria-hidden className="absolute right-0 top-0 h-3 w-3 border-r border-t border-cyan" />
-      <span aria-hidden className="absolute bottom-0 left-0 h-3 w-3 border-b border-l border-cyan" />
-      <span aria-hidden className="absolute bottom-0 right-0 h-3 w-3 border-b border-r border-cyan" />
+    <section className={cn("rounded-2xl border border-line bg-white px-4 py-4 shadow-sm", className)}>
       {eyebrow || title || code ? (
         <header className="mb-3 flex items-baseline justify-between gap-3">
           <div>
-            {eyebrow ? <p className="text-[10px] uppercase tracking-[0.22em] text-silver/55">{eyebrow}</p> : null}
-            {title ? <h2 className="font-display text-lg tracking-[0.08em] text-white">{title}</h2> : null}
+            {eyebrow ? <p className="text-[10px] uppercase tracking-[0.18em] text-gold-ink">{eyebrow}</p> : null}
+            {title ? <h2 className="font-display text-2xl text-ink">{title}</h2> : null}
           </div>
-          {code ? <span className="font-display text-[10px] tracking-[0.28em] text-cyan">{code}</span> : null}
+          {code ? <span className="text-[10px] uppercase tracking-[0.18em] text-gold-ink">{code}</span> : null}
         </header>
       ) : null}
       {children}
@@ -49,7 +45,7 @@ export function SegmentRing({
   const ratio = safeMax ? Math.max(0, Math.min(1, value / safeMax)) : 1;
   const count = 28;
   const lit = Math.round(ratio * count);
-  const active = safeMax ? "#3ec6ff" : "rgba(197,206,214,0.45)";
+  const active = safeMax ? "#c6a046" : "rgba(22,22,22,0.28)";
   const ticks = Array.from({ length: count }, (_, index) => {
     const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
     return {
@@ -71,30 +67,24 @@ export function SegmentRing({
             y1={tick.y1}
             x2={tick.x2}
             y2={tick.y2}
-            stroke={tick.on ? active : "rgba(197,206,214,0.22)"}
+            stroke={tick.on ? active : "rgba(22,22,22,0.12)"}
             strokeWidth="3"
+            strokeLinecap="round"
           />
         ))}
-        <text
-          x="60"
-          y="58"
-          textAnchor="middle"
-          fill="#f4f8fb"
-          fontSize="20"
-          style={{ fontFamily: "var(--font-orbitron), sans-serif" }}
-        >
+        <text x="60" y="58" textAnchor="middle" fill="#161616" fontSize="20" style={{ fontFamily: "var(--font-inter), sans-serif" }}>
           {Math.round(value)}
         </text>
-        <text x="60" y="74" textAnchor="middle" fill="#c5ced6" fontSize="8" letterSpacing="1">
+        <text x="60" y="74" textAnchor="middle" fill="#6d675f" fontSize="8" letterSpacing="1">
           {safeMax ? `/ ${Math.round(safeMax)}` : unit}
         </text>
       </svg>
-      <p className="text-[10px] uppercase tracking-[0.2em] text-silver/70">{label}</p>
+      <p className="text-[10px] uppercase tracking-[0.16em] text-ink/55">{label}</p>
     </div>
   );
 }
 
 export function Notice({ tone = "alert", children }: { tone?: "alert" | "warn"; children: ReactNode }) {
-  const color = tone === "warn" ? "border-amber/50 text-amber" : "border-alert/50 text-alert";
-  return <p className={cn("border px-3 py-3 text-sm leading-snug", color)}>{children}</p>;
+  const color = tone === "warn" ? "border-amber/40 text-amber" : "border-alert/40 text-alert";
+  return <p className={cn("rounded-xl border bg-white px-3 py-3 text-sm leading-snug", color)}>{children}</p>;
 }

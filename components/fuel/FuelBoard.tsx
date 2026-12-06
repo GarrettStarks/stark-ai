@@ -82,18 +82,18 @@ export function FuelBoard() {
     });
   }
 
-  if (loading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-silver/70">ACQUIRING TELEMETRY…</p>;
+  if (loading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
   if (!fuel || !view) return <div className="px-4 py-8">{error ? <Notice>{error}</Notice> : null}</div>;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
       <header>
-        <p className="text-[10px] uppercase tracking-[0.28em] text-cyan">FUL · Fuel</p>
-        <h1 className="mt-1 font-display text-3xl tracking-[0.12em] text-white">Nutrition</h1>
-        <p className="mt-1 text-sm text-silver/65">
+        <p className="text-[10px] uppercase tracking-[0.28em] text-gold-ink">FUL · Fuel</p>
+        <h1 className="mt-1 font-display text-3xl tracking-[0.12em] text-ink">Nutrition</h1>
+        <p className="mt-1 text-sm text-ink/60">
           Targets {fuel.targets.calories} kcal · {fuel.targets.protein_g} g protein · America/Chicago
         </p>
-        {!fuel.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">FIXTURE TELEMETRY · WRITES OFFLINE</p> : null}
+        {!fuel.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}
       </header>
 
       <HudPanel eyebrow={`Today · ${formatDay(today)}`} title="Intake">
@@ -103,7 +103,7 @@ export function FuelBoard() {
           <SegmentRing value={view.todayTotals.carbs} max={fuel.targets.carbs_g} label="Carbs" unit="g" />
           <SegmentRing value={view.todayTotals.fat} max={fuel.targets.fat_g} label="Fat" unit="g" />
         </div>
-        <p className="mt-3 text-sm text-silver/85">{fuelCopy(view.todayTotals, fuel.targets)}</p>
+        <p className="mt-3 text-sm text-ink/80">{fuelCopy(view.todayTotals, fuel.targets)}</p>
       </HudPanel>
 
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chart window">
@@ -114,8 +114,8 @@ export function FuelBoard() {
             onClick={() => setSpan(option)}
             aria-pressed={span === option}
             className={cn(
-              "h-10 px-3 text-sm font-semibold",
-              span === option ? "bg-cyan text-[#071018]" : "border border-white/10 text-silver",
+              "h-10 rounded-full px-3 text-sm font-semibold",
+              span === option ? "bg-gold text-white" : "border border-line text-ink/75",
             )}
           >
             {option === "all" ? "All" : `${option}d`}
@@ -133,16 +133,16 @@ export function FuelBoard() {
 
       <HudPanel eyebrow={formatDay(selected, true)} title="Log">
         {view.dayFoods.length === 0 ? (
-          <p className="text-sm text-silver/60">No food logged.</p>
+          <p className="text-sm text-ink/55">No food logged.</p>
         ) : (
           <ul className="space-y-2">
             {view.dayFoods.map((food) => (
-              <li key={food.id} className="flex items-start justify-between gap-3 border border-white/8 bg-black/25 px-3 py-2.5">
+              <li key={food.id} className="flex items-start justify-between gap-3 rounded-xl border border-line bg-sand px-3 py-2.5">
                 <div>
-                  <p className="text-sm text-white">{food.description || food.meal || "Entry"}</p>
-                  <p className="text-xs text-silver/55">{food.meal ?? "Meal"}</p>
+                  <p className="text-sm text-ink">{food.description || food.meal || "Entry"}</p>
+                  <p className="text-xs text-ink/50">{food.meal ?? "Meal"}</p>
                 </div>
-                <p className="shrink-0 text-right text-sm tabular-nums text-silver/75">
+                <p className="shrink-0 text-right text-sm tabular-nums text-ink/70">
                   {Math.round(Number(food.calories ?? 0))} kcal
                   <span className="block text-xs">{Math.round(Number(food.protein_g ?? 0))}g protein</span>
                 </p>
@@ -150,7 +150,7 @@ export function FuelBoard() {
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs tabular-nums text-silver/55">
+        <p className="mt-3 text-xs tabular-nums text-ink/50">
           {Math.round(view.totals.calories)} kcal · P {Math.round(view.totals.protein)} · C {Math.round(view.totals.carbs)} · F{" "}
           {Math.round(view.totals.fat)}
         </p>
@@ -159,10 +159,10 @@ export function FuelBoard() {
       <HudPanel eyebrow="Calendar by Chicago day · scheduled vs logged" title="Shots & supplements">
         <div className="mb-3 flex flex-wrap gap-2">
           {fuel.protocols.map((protocol) => (
-            <span key={protocol.id} className="inline-flex items-center gap-1.5 border border-white/10 px-2 py-1 text-xs text-silver">
+            <span key={protocol.id} className="inline-flex items-center gap-1.5 border border-line px-2 py-1 text-xs text-ink/75">
               <span className="h-2 w-2" style={{ background: compoundColor(protocol.compound) }} />
               {protocol.compound}
-              <span className="text-silver/50">
+              <span className="text-ink/45">
                 {protocol.dose_amount ?? "—"}
                 {protocol.dose_unit ?? ""}
               </span>
@@ -170,15 +170,15 @@ export function FuelBoard() {
           ))}
         </div>
         <div className="mb-3 flex items-center justify-between">
-          <button type="button" className="h-10 w-10 border border-white/10 text-silver" onClick={() => shift(-1)} aria-label="Previous month">
+          <button type="button" className="h-10 w-10 rounded-full border border-line text-ink/75" onClick={() => shift(-1)} aria-label="Previous month">
             ‹
           </button>
-          <p className="font-display text-base text-white">{formatMonth(cursor.year, cursor.month0)}</p>
-          <button type="button" className="h-10 w-10 border border-white/10 text-silver" onClick={() => shift(1)} aria-label="Next month">
+          <p className="font-display text-base text-ink">{formatMonth(cursor.year, cursor.month0)}</p>
+          <button type="button" className="h-10 w-10 rounded-full border border-line text-ink/75" onClick={() => shift(1)} aria-label="Next month">
             ›
           </button>
         </div>
-        <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] uppercase tracking-wider text-silver/45">
+        <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] uppercase tracking-wider text-ink/40">
           {["S", "M", "T", "W", "T", "F", "S"].map((label, index) => (
             <div key={`${label}-${index}`}>{label}</div>
           ))}
@@ -192,9 +192,9 @@ export function FuelBoard() {
             return (
               <div
                 key={cell.day}
-                className={cn("min-h-12 border p-1", cell.day === today ? "border-cyan/50 bg-cyan/10" : "border-white/8 bg-black/20")}
+                className={cn("min-h-12 rounded-xl border p-1", cell.day === today ? "border-gold/70 bg-gold/10" : "border-line bg-white")}
               >
-                <p className={cn("text-[10px] tabular-nums", cell.day === today ? "text-cyan" : "text-silver/50")}>
+                <p className={cn("text-[10px] tabular-nums", cell.day === today ? "text-gold-ink" : "text-ink/45")}>
                   {Number(cell.day.slice(8))}
                 </p>
                 <div className="mt-0.5 flex flex-wrap gap-0.5">
@@ -207,7 +207,7 @@ export function FuelBoard() {
                         <span
                           key={protocol.id}
                           title={`${protocol.compound} taken`}
-                          className="flex h-3.5 w-3.5 items-center justify-center text-[8px] font-bold text-[#071018]"
+                          className="flex h-3.5 w-3.5 items-center justify-center text-[8px] font-bold text-white"
                           style={{ background: color }}
                         >
                           ✓
@@ -240,20 +240,20 @@ export function FuelBoard() {
             );
           })}
         </div>
-        <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-silver/55">
+        <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-ink/50">
           <span>Taken</span>
           <span>Missed</span>
           <span>Upcoming</span>
         </div>
         <div className="mt-4 space-y-2">
-          <p className="text-[10px] uppercase tracking-[0.16em] text-silver/55">Month adherence</p>
+          <p className="text-[10px] uppercase tracking-[0.16em] text-ink/50">Month adherence</p>
           {view.adherence.map((row) => (
-            <div key={row.protocol.id} className="flex items-center justify-between gap-2 border border-white/8 px-3 py-2">
-              <span className="flex min-w-0 items-center gap-2 text-sm text-silver">
+            <div key={row.protocol.id} className="flex items-center justify-between gap-2 border border-line px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm text-ink/75">
                 <span className="h-2.5 w-2.5 shrink-0" style={{ background: compoundColor(row.protocol.compound) }} />
                 <span className="truncate">{row.protocol.compound}</span>
               </span>
-              <span className="shrink-0 text-sm tabular-nums text-silver/70">
+              <span className="shrink-0 text-sm tabular-nums text-ink/65">
                 {row.expected === 0 ? "—" : `${row.taken}/${row.expected} · ${row.pct}%`}
               </span>
             </div>

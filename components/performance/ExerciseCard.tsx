@@ -139,30 +139,30 @@ export function ExerciseCard({
   }
 
   return (
-    <section className={cn("border px-4 py-4", complete ? "border-cyan/40 bg-cyan/5" : "border-white/10 bg-white/[0.03]")}>
+    <section className={cn("rounded-2xl border px-4 py-4", complete ? "border-gold/50 bg-gold/8" : "border-line bg-sand")}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-[0.18em] text-silver/50">Exercise {index + 1}</p>
-          <h2 className="font-display text-xl leading-tight text-white">{exercise.name}</h2>
-          <p className="mt-1 text-sm text-silver/70">
+          <p className="text-[10px] uppercase tracking-[0.18em] text-ink/45">Exercise {index + 1}</p>
+          <h2 className="font-display text-xl leading-tight text-ink">{exercise.name}</h2>
+          <p className="mt-1 text-sm text-ink/65">
             Target {exercise.targetSets}×{exercise.targetReps} @ {exercise.weightHint}
             {exercise.notes ? ` · ${exercise.notes}` : ""}
           </p>
-          <p className="mt-1 text-sm text-cyan/90">{hintLine}</p>
+          <p className="mt-1 text-sm text-gold-ink">{hintLine}</p>
         </div>
-        <p className={cn("shrink-0 px-3 py-1 text-xs font-semibold tabular-nums", complete ? "bg-cyan/20 text-cyan" : "bg-white/8 text-silver")}>
+        <p className={cn("shrink-0 px-3 py-1 text-xs font-semibold tabular-nums", complete ? "bg-gold/15 text-gold-ink" : "bg-sand text-ink/75")}>
           {ordered.length}/{exercise.targetSets}
         </p>
       </div>
       <div className="mb-3 flex gap-1" aria-hidden>
         {Array.from({ length: Math.max(exercise.targetSets, ordered.length) }, (_, pip) => (
-          <span key={pip} className={cn("h-1.5 flex-1", pip < ordered.length ? "bg-cyan" : "bg-white/15")} />
+          <span key={pip} className={cn("h-1.5 flex-1", pip < ordered.length ? "bg-gold" : "bg-ink/10")} />
         ))}
       </div>
       {!disabled ? (
         <div className="mb-3">
           <label className="block">
-            <span className="mb-1 block text-[11px] uppercase tracking-wider text-silver/50">Swap exercise</span>
+            <span className="mb-1 block text-[11px] uppercase tracking-wider text-ink/45">Swap exercise</span>
             <select
               value={customOpen ? CUSTOM : exercise.name}
               disabled={busy}
@@ -175,7 +175,7 @@ export function ExerciseCard({
                 setCustomOpen(false);
                 void applySwap(value);
               }}
-              className="h-12 w-full appearance-none border border-white/15 bg-black/40 px-3 text-base text-white disabled:opacity-50"
+              className="h-12 w-full appearance-none border border-line bg-sand px-3 text-base text-ink disabled:opacity-50"
             >
               <option value={exercise.name}>{exercise.name} (current)</option>
               {swapGroups.map((group) => (
@@ -199,13 +199,13 @@ export function ExerciseCard({
                 onChange={(event) => setCustomName(event.target.value)}
                 placeholder="New exercise name"
                 disabled={busy}
-                className="h-12 min-w-0 flex-1 border border-white/15 bg-black/30 px-3 text-base text-white"
+                className="h-12 min-w-0 flex-1 border border-line bg-sand px-3 text-base text-ink"
               />
               <button
                 type="button"
                 disabled={busy || !customName.trim()}
                 onClick={() => void applySwap(customName)}
-                className="h-12 shrink-0 bg-cyan px-4 text-sm font-bold text-[#041018] disabled:opacity-40"
+                className="h-12 shrink-0 rounded-full bg-gold px-4 text-sm font-semibold text-white disabled:opacity-40"
               >
                 Use
               </button>
@@ -216,9 +216,9 @@ export function ExerciseCard({
       {ordered.length > 0 ? (
         <ul className="mb-3 space-y-2">
           {ordered.map((set) => (
-            <li key={set.id} className="flex items-center justify-between gap-2 bg-black/30 px-3 py-2.5">
-              <p className="text-sm text-silver">
-                <span className="mr-2 font-semibold text-silver/50">Set {set.set_number} </span>
+            <li key={set.id} className="flex items-center justify-between gap-2 bg-sand px-3 py-2.5">
+              <p className="text-sm text-ink/75">
+                <span className="mr-2 font-semibold text-ink/45">Set {set.set_number} </span>
                 <span className="tabular-nums">
                   {set.reps ?? "—"} reps × {formatWeight(set.weight_lb)}
                 </span>
@@ -227,7 +227,7 @@ export function ExerciseCard({
                 type="button"
                 disabled={disabled || busy}
                 onClick={() => void undo(set.id)}
-                className="h-10 min-w-[4.5rem] bg-white/8 px-3 text-sm text-alert disabled:opacity-40"
+                className="h-10 min-w-[4.5rem] bg-sand px-3 text-sm text-alert disabled:opacity-40"
               >
                 Undo
               </button>
@@ -237,29 +237,29 @@ export function ExerciseCard({
       ) : null}
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="mb-1 block text-[11px] uppercase tracking-wider text-silver/50">Weight (lb)</span>
+          <span className="mb-1 block text-[11px] uppercase tracking-wider text-ink/45">Weight (lb)</span>
           <input
             inputMode="decimal"
             value={weight}
             onChange={(event) => setWeight(event.target.value)}
             placeholder={exercise.bodyweight ? "BW" : undefined}
             disabled={disabled || busy}
-            className="h-12 w-full border border-white/15 bg-black/30 px-3 text-lg tabular-nums text-white outline-none placeholder:text-silver/40 disabled:opacity-50"
+            className="h-12 w-full border border-line bg-sand px-3 text-lg tabular-nums text-ink outline-none placeholder:text-ink/35 disabled:opacity-50"
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] uppercase tracking-wider text-silver/50">Reps</span>
+          <span className="mb-1 block text-[11px] uppercase tracking-wider text-ink/45">Reps</span>
           <input
             inputMode="numeric"
             value={reps}
             onChange={(event) => setReps(event.target.value)}
             disabled={disabled || busy}
-            className="h-12 w-full border border-white/15 bg-black/30 px-3 text-lg tabular-nums text-white outline-none disabled:opacity-50"
+            className="h-12 w-full border border-line bg-sand px-3 text-lg tabular-nums text-ink outline-none disabled:opacity-50"
           />
         </label>
       </div>
       {!disabled ? (
-        <p className="mt-1.5 text-[11px] leading-snug text-silver/55">
+        <p className="mt-1.5 text-[11px] leading-snug text-ink/50">
           {hintLoading && !lastHint && ordered.length === 0 ? "Loading smart defaults…" : suggestion.label}
         </p>
       ) : null}
@@ -267,7 +267,7 @@ export function ExerciseCard({
         type="button"
         disabled={disabled || busy}
         onClick={() => void log()}
-        className="mt-3 h-12 w-full scroll-mb-40 bg-cyan text-base font-bold text-[#041018] disabled:opacity-50"
+        className="mt-3 h-12 w-full scroll-mb-40 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-50"
       >
         {busy ? "Saving…" : `Log set ${nextNumber}`}
       </button>

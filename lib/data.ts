@@ -2,7 +2,7 @@ import { chicagoDay, chicagoToday } from "@/lib/dates";
 import { fixtures } from "@/lib/fixtures";
 import { matchNames } from "@/lib/program";
 import { formatWeight } from "@/lib/progression";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase } from "@/lib/supabase/browser";
 import {
   LinkDownError,
   type BodyMetric,
@@ -133,6 +133,50 @@ async function throwIf(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
+type Client = NonNullable<ReturnType<typeof getSupabase>>;
+
+const NIL_USER = "00000000-0000-0000-0000-000000000000";
+let scopeState: "unknown" | "on" | "off" = "unknown";
+let claimSettled = false;
+
+function owned<T>(query: T, userId: string | null): T {
+  if (!userId) return query;
+  return (query as { eq: (column: string, value: string) => T }).eq("user_id", userId);
+}
+
+async function ownerId(supabase: Client): Promise<string | null> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error && !/auth session missing/i.test(error.message)) throw new Error(error.message);
+  if (scopeState === "unknown") {
+    const probe = await supabase.from("food_logs").select("user_id").limit(1);
+    if (probe.error?.code === "42703") scopeState = "off";
+    else if (probe.error) throw new Error(probe.error.message);
+    else scopeState = "on";
+  }
+  if (scopeState !== "on") return null;
+  if (!data.user) return NIL_USER;
+  if (!claimSettled) {
+    const claim = await supabase.rpc("claim_legacy_records");
+    const missing =
+      claim.error?.code === "PGRST202" || /schema cache|could not find the function/i.test(claim.error?.message ?? "");
+    if (claim.error && !missing) throw new Error(claim.error.message);
+    claimSettled = true;
+  }
+  return data.user.id;
+}
+
+function requireOwner(userId: string | null): string | null {
+  if (userId === NIL_USER) throw new Error("Sign in required.");
+  return userId;
+}
+
+export async function personalLogsReady(): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  await ownerId(supabase);
+  return scopeState === "on";
+}
+
 export async function loadFuel(): Promise<FuelSnapshot> {
   const supabase = getSupabase();
   if (!supabase) {
@@ -145,26 +189,39 @@ export async function loadFuel(): Promise<FuelSnapshot> {
       doses: data.doses,
     };
   }
+  const userId = await ownerId(supabase);
   const [foods, targets, protocols, doses] = await Promise.all([
-    supabase
-      .from("food_logs")
-      .select("id, logged_at, meal, description, protein_g, calories, carbs_g, fat_g, notes")
-      .order("logged_at", { ascending: true }),
-    supabase
-      .from("nutrition_targets")
-      .select("calories, protein_g, carbs_g, fat_g, effective_from, created_at")
-      .order("effective_from", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(5),
-    supabase
-      .from("supplement_protocols")
-      .select("id, compound, dose_amount, dose_unit, frequency, active, notes, start_date, end_date")
-      .eq("active", true)
-      .order("compound"),
-    supabase
-      .from("supplement_doses")
-      .select("id, protocol_id, compound, taken_at, dose_amount, dose_unit, notes")
-      .order("taken_at", { ascending: true }),
+    owned(
+      supabase
+        .from("food_logs")
+        .select("id, logged_at, meal, description, protein_g, calories, carbs_g, fat_g, notes")
+        .order("logged_at", { ascending: true }),
+      userId,
+    ),
+    owned(
+      supabase
+        .from("nutrition_targets")
+        .select("calories, protein_g, carbs_g, fat_g, effective_from, created_at")
+        .order("effective_from", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(5),
+      userId,
+    ),
+    owned(
+      supabase
+        .from("supplement_protocols")
+        .select("id, compound, dose_amount, dose_unit, frequency, active, notes, start_date, end_date")
+        .eq("active", true)
+        .order("compound"),
+      userId,
+    ),
+    owned(
+      supabase
+        .from("supplement_doses")
+        .select("id, protocol_id, compound, taken_at, dose_amount, dose_unit, notes")
+        .order("taken_at", { ascending: true }),
+      userId,
+    ),
   ]);
   await throwIf(foods.error);
   await throwIf(targets.error);
@@ -194,15 +251,19 @@ export async function loadPerformance(): Promise<PerformanceSnapshot> {
     const data = fixtures();
     return { linked: false, sessions: data.sessions, metrics: data.metrics };
   }
+  const userId = await ownerId(supabase);
   const [sessions, metrics] = await Promise.all([
-    supabase
-      .from("workout_sessions")
-      .select("id, session_date, session_type, status, notes, created_at, updated_at")
-      .order("session_date", { ascending: true }),
-    supabase
-      .from("body_metrics")
-      .select("id, measured_at, weight_lb, waist_in, notes")
-      .order("measured_at", { ascending: true }),
+    owned(
+      supabase
+        .from("workout_sessions")
+        .select("id, session_date, session_type, status, notes, created_at, updated_at")
+        .order("session_date", { ascending: true }),
+      userId,
+    ),
+    owned(
+      supabase.from("body_metrics").select("id, measured_at, weight_lb, waist_in, notes").order("measured_at", { ascending: true }),
+      userId,
+    ),
   ]);
   await throwIf(sessions.error);
   await throwIf(metrics.error);
@@ -224,22 +285,24 @@ export async function loadOpenSession(): Promise<WorkoutSession | null> {
       null
     );
   }
-  const todayQuery = await supabase
-    .from("workout_sessions")
-    .select("*")
-    .eq("status", "in_progress")
-    .eq("session_date", today)
-    .order("created_at", { ascending: false })
-    .limit(1);
+  const userId = await ownerId(supabase);
+  const todayQuery = await owned(
+    supabase
+      .from("workout_sessions")
+      .select("*")
+      .eq("status", "in_progress")
+      .eq("session_date", today)
+      .order("created_at", { ascending: false })
+      .limit(1),
+    userId,
+  );
   await throwIf(todayQuery.error);
   const todayRows = rows(todayQuery.data);
   if (todayRows[0]) return asSession(todayRows[0]);
-  const anyQuery = await supabase
-    .from("workout_sessions")
-    .select("*")
-    .eq("status", "in_progress")
-    .order("created_at", { ascending: false })
-    .limit(1);
+  const anyQuery = await owned(
+    supabase.from("workout_sessions").select("*").eq("status", "in_progress").order("created_at", { ascending: false }).limit(1),
+    userId,
+  );
   await throwIf(anyQuery.error);
   const anyRows = rows(anyQuery.data);
   return anyRows[0] ? asSession(anyRows[0]) : null;
@@ -259,9 +322,10 @@ export async function loadSession(id: string): Promise<{ session: WorkoutSession
       sets: data.sets.filter((set) => set.session_id === id),
     };
   }
+  const userId = await ownerId(supabase);
   const [session, sets] = await Promise.all([
-    supabase.from("workout_sessions").select("*").eq("id", id).maybeSingle(),
-    supabase.from("workout_sets").select("*").eq("session_id", id).order("created_at", { ascending: true }),
+    owned(supabase.from("workout_sessions").select("*").eq("id", id), userId).maybeSingle(),
+    owned(supabase.from("workout_sets").select("*").eq("session_id", id).order("created_at", { ascending: true }), userId),
   ]);
   await throwIf(session.error);
   await throwIf(sets.error);
@@ -276,7 +340,11 @@ export async function loadExerciseNames(): Promise<string[]> {
   if (!supabase) {
     return [...new Set(fixtures().sets.map((set) => set.exercise_name))].sort((a, b) => a.localeCompare(b));
   }
-  const query = await supabase.from("workout_sets").select("exercise_name").order("exercise_name", { ascending: true }).limit(1000);
+  const userId = await ownerId(supabase);
+  const query = await owned(
+    supabase.from("workout_sets").select("exercise_name").order("exercise_name", { ascending: true }).limit(1000),
+    userId,
+  );
   await throwIf(query.error);
   return [...new Set(rows(query.data).map((row) => String(row.exercise_name ?? "")).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b),
@@ -286,15 +354,19 @@ export async function loadExerciseNames(): Promise<string[]> {
 export async function loadLastHint(name: string, sessionId: string): Promise<LastHint | null> {
   const names = matchNames(name);
   const supabase = getSupabase();
+  const userId = supabase ? await ownerId(supabase) : null;
   const source = supabase
     ? await (async () => {
-        const setsQuery = await supabase
-          .from("workout_sets")
-          .select("id, session_id, exercise_name, set_number, reps, weight_lb, tempo, notes, created_at")
-          .in("exercise_name", names)
-          .neq("session_id", sessionId)
-          .order("created_at", { ascending: false })
-          .limit(120);
+        const setsQuery = await owned(
+          supabase
+            .from("workout_sets")
+            .select("id, session_id, exercise_name, set_number, reps, weight_lb, tempo, notes, created_at")
+            .in("exercise_name", names)
+            .neq("session_id", sessionId)
+            .order("created_at", { ascending: false })
+            .limit(120),
+          userId,
+        );
         await throwIf(setsQuery.error);
         const sets = rows(setsQuery.data).map(asSet);
         if (sets.length === 0) return null;
@@ -350,6 +422,7 @@ export async function loadLastHint(name: string, sessionId: string): Promise<Las
 export async function startSession(sessionType: string): Promise<WorkoutSession> {
   const supabase = getSupabase();
   if (!supabase) throw new LinkDownError();
+  const userId = requireOwner(await ownerId(supabase));
   const query = await supabase
     .from("workout_sessions")
     .insert({
@@ -357,6 +430,7 @@ export async function startSession(sessionType: string): Promise<WorkoutSession>
       session_type: sessionType,
       status: "in_progress",
       notes: null,
+      ...(userId ? { user_id: userId } : {}),
     })
     .select("*")
     .single();
@@ -367,7 +441,12 @@ export async function startSession(sessionType: string): Promise<WorkoutSession>
 export async function logSet(sessionId: string, draft: SetDraft): Promise<WorkoutSet> {
   const supabase = getSupabase();
   if (!supabase) throw new LinkDownError();
-  const query = await supabase.from("workout_sets").insert({ session_id: sessionId, ...draft }).select("*").single();
+  const userId = requireOwner(await ownerId(supabase));
+  const query = await supabase
+    .from("workout_sets")
+    .insert({ session_id: sessionId, ...draft, ...(userId ? { user_id: userId } : {}) })
+    .select("*")
+    .single();
   await throwIf(query.error);
   await supabase.from("workout_sessions").update({ updated_at: new Date().toISOString() }).eq("id", sessionId);
   return asSet(query.data as Record<string, unknown>);
@@ -407,6 +486,7 @@ export async function completeSession(sessionId: string): Promise<WorkoutSession
 export async function logDose(protocol: SupplementProtocol): Promise<SupplementDose> {
   const supabase = getSupabase();
   if (!supabase) throw new LinkDownError();
+  const userId = requireOwner(await ownerId(supabase));
   const query = await supabase
     .from("supplement_doses")
     .insert({
@@ -416,6 +496,7 @@ export async function logDose(protocol: SupplementProtocol): Promise<SupplementD
       dose_amount: protocol.dose_amount,
       dose_unit: protocol.dose_unit,
       notes: "Logged from dashboard",
+      ...(userId ? { user_id: userId } : {}),
     })
     .select("id, protocol_id, compound, taken_at, dose_amount, dose_unit, notes")
     .single();

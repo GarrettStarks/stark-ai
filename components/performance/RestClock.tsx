@@ -45,10 +45,10 @@ export function RestClock({ token }: { token: number }) {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))]">
-      <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 border border-cyan/30 bg-[#07111d]/95 px-3 py-3 shadow-[0_-12px_40px_rgba(0,0,0,0.45)]">
+      <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded-2xl border border-line bg-white px-3 py-3 shadow-lg">
         <div className="min-w-[4.6rem] text-center">
-          <p className="text-[10px] uppercase tracking-[0.18em] text-silver/50">Rest</p>
-          <p className={cn("font-display text-3xl tabular-nums leading-none", urgent ? "text-amber" : "text-cyan")}>
+          <p className="text-[10px] uppercase tracking-[0.18em] text-ink/45">Rest</p>
+          <p className={cn("font-display text-3xl tabular-nums leading-none", urgent ? "text-amber" : "text-gold-ink")}>
             {minutes}:{seconds}
           </p>
         </div>
@@ -65,8 +65,8 @@ export function RestClock({ token }: { token: number }) {
                   setRunning(true);
                 }}
                 className={cn(
-                  "h-10 flex-1 text-sm font-semibold",
-                  preset === secondsPreset ? "bg-cyan text-[#041018]" : "bg-white/8 text-silver",
+                  "h-10 flex-1 rounded-full text-sm font-semibold",
+                  preset === secondsPreset ? "bg-gold text-white" : "bg-sand text-ink/75",
                 )}
               >
                 {secondsPreset}s
@@ -81,7 +81,7 @@ export function RestClock({ token }: { token: number }) {
                   setRunning(false);
                   endRef.current = null;
                 }}
-                className="h-10 flex-1 bg-white/10 text-sm font-semibold text-white"
+                className="h-10 flex-1 rounded-full bg-sand text-sm font-semibold text-ink"
               >
                 Pause
               </button>
@@ -93,7 +93,7 @@ export function RestClock({ token }: { token: number }) {
                   endRef.current = Date.now() + remaining * 1000;
                   setRunning(true);
                 }}
-                className="h-10 flex-1 bg-white/10 text-sm font-semibold text-white disabled:opacity-40"
+                className="h-10 flex-1 rounded-full bg-sand text-sm font-semibold text-ink disabled:opacity-40"
               >
                 Start
               </button>
@@ -105,7 +105,7 @@ export function RestClock({ token }: { token: number }) {
                 endRef.current = null;
                 setRemaining(preset);
               }}
-              className="h-10 flex-1 bg-white/10 text-sm font-semibold text-white"
+              className="h-10 flex-1 rounded-full bg-sand text-sm font-semibold text-ink"
             >
               Reset
             </button>

@@ -1,96 +1,45 @@
 @import "tailwindcss";
 
 @theme {
-  --color-void: #05070d;
-  --color-navy: #0b1524;
-  --color-ink: #07111d;
-  --color-cyan: #3ec6ff;
-  --color-silver: #c5ced6;
-  --color-amber: #e8a317;
-  --color-alert: #ff4d4d;
-  --font-display: var(--font-orbitron), sans-serif;
+  --color-ink: #161616;
+  --color-paper: #ffffff;
+  --color-sand: #f4f1ea;
+  --color-line: #e6e0d4;
+  --color-gold: #c6a046;
+  --color-gold-ink: #7a5b22;
+  --color-amber: #8a5a12;
+  --color-alert: #9d2c2c;
+  --color-silver: #5c564c;
+  --color-cyan: #7a5b22;
+  --font-display: var(--font-cormorant), "Times New Roman", serif;
   --font-sans: var(--font-inter), sans-serif;
 }
 
-html {
-  background: #05070d;
-}
-
+html,
 body {
-  min-height: 100dvh;
-  background:
-    radial-gradient(ellipse 70% 45% at 50% -10%, rgba(62, 198, 255, 0.14), transparent 55%),
-    linear-gradient(180deg, #0b1524 0%, #05070d 42%, #05070d 100%);
-  color: var(--color-silver);
-}
-
-body::before {
-  content: "";
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  background-image: linear-gradient(rgba(62, 198, 255, 0.035) 1px, transparent 1px);
-  background-size: 100% 3px;
-  mask-image: radial-gradient(circle at 50% 20%, black, transparent 78%);
-  opacity: 0.45;
+  background: #ffffff;
+  color: #161616;
 }
 
 ::selection {
-  background: rgba(62, 198, 255, 0.28);
-  color: white;
+  background: rgba(198, 160, 70, 0.35);
+  color: #161616;
 }
 
 :focus-visible {
-  outline: 2px solid #3ec6ff;
+  outline: 2px solid #7a5b22;
   outline-offset: 2px;
-}
-
-@keyframes stark-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes stark-pulse {
-  0%,
-  100% {
-    opacity: 0.72;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.stark-spin,
-.stark-spin-rev {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.stark-spin {
-  animation: stark-spin 42s linear infinite;
-}
-
-.stark-spin-rev {
-  animation: stark-spin 72s linear infinite reverse;
-}
-
-.stark-pulse {
-  animation: stark-pulse 3.8s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .stark-spin,
-  .stark-spin-rev,
-  .stark-pulse {
-    animation: none;
-  }
 }
 
 input,
 select,
+textarea,
 button {
   font: inherit;
+}
+
+input,
+select,
+textarea {
+  border-radius: 0.85rem;
 }

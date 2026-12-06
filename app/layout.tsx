@@ -1,27 +1,34 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Orbitron } from "next/font/google";
+import { Cormorant_Garamond, Inter } from "next/font/google";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 import "./globals.css";
 
-const orbitron = Orbitron({ subsets: ["latin"], variable: "--font-orbitron" });
+const display = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-cormorant",
+});
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: { default: "S.T.A.R.K.", template: "%s · S.T.A.R.K." },
-  description: "Personal intelligence system for fuel, performance, and the rest of the day.",
-  applicationName: "S.T.A.R.K.",
-  appleWebApp: { title: "S.T.A.R.K.", statusBarStyle: "black-translucent" },
+  title: { default: "Stark", template: "%s · Stark" },
+  description: "A personal assistant for fuel, training, and the rest of the day.",
+  applicationName: "Stark",
+  appleWebApp: { title: "Stark", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#05070d",
+  themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${orbitron.variable} ${inter.variable} h-full`}>
-      <body className="min-h-full font-sans antialiased">{children}</body>
+    <html lang="en" className={`${display.variable} ${inter.variable} h-full`}>
+      <body className="min-h-full bg-white font-sans text-ink antialiased">
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }
