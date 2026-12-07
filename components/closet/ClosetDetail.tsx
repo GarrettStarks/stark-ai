@@ -229,6 +229,7 @@ export function ClosetDetail({ id }: { id: string }) {
         <h1 className="font-display text-3xl text-ink">{item.name}</h1>
         <p className="mt-1 text-sm text-ink/55">
           {item.belongs_to} · {lookup ?? item.status}
+          {item.gift_hidden ? " · Hidden" : ""}
         </p>
       </div>
       {item.lookup_status === "processing" ? (

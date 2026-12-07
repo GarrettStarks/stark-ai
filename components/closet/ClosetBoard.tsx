@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
-import { attachToBundle, listClosetItems, resolvePhotoMap, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
+import { attachToBundle, listClosetItems, resolvePhotoMap, setGiftHidden, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
@@ -185,7 +185,19 @@ function SelectCircle({
   );
 }
 
-function ActionSheet({ name, onClose, onBundle }: { name: string; onClose: () => void; onBundle: () => void }) {
+function ActionSheet({
+  name,
+  hidden,
+  onClose,
+  onBundle,
+  onHide,
+}: {
+  name: string;
+  hidden: boolean;
+  onClose: () => void;
+  onBundle: () => void;
+  onHide: () => void;
+}) {
   return (
     <div className="fixed inset-0 z-50 flex items-end">
       <button type="button" aria-label="Close" className="absolute inset-0 bg-ink/40" onClick={onClose} />
@@ -194,6 +206,9 @@ function ActionSheet({ name, onClose, onBundle }: { name: string; onClose: () =>
         <p className="truncate text-sm text-ink/55">{name}</p>
         <button type="button" onClick={onBundle} className="mt-1 flex h-12 w-full items-center text-left text-base text-ink">
           Bundle
+        </button>
+        <button type="button" onClick={onHide} className="flex h-12 w-full items-center text-left text-base text-ink">
+          {hidden ? "Show" : "Hide"}
         </button>
       </div>
     </div>
@@ -225,6 +240,8 @@ export function ClosetBoard() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bundleError, setBundleError] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
+  const [giftError, setGiftError] = useState<string | null>(null);
+  const [hidingId, setHidingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -272,9 +289,12 @@ export function ClosetBoard() {
   }
   const shown = items.filter((item) => {
     if (screen === "orders") {
-      if (!onOrder(item)) return false;
-      const parent = item.bundle_parent_id ? items.find((row) => row.id === item.bundle_parent_id) : null;
-      if (parent && onOrder(parent)) return false;
+      if (item.bundle_parent_id) {
+        const parent = items.find((row) => row.id === item.bundle_parent_id);
+        if (parent && (onOrder(parent) || parent.id === bundleMasterId)) return false;
+      }
+      if (!onOrder(item) && item.id !== bundleMasterId) return false;
+      if (item.id === bundleMasterId) return true;
       const family = item.bundle_parent_id ? [item] : [item, ...(childrenByParent.get(item.id) ?? [])];
       return family.some((member) => onOrder(member) && matchesFilter(member, person, brand, category, tag));
     }
@@ -337,11 +357,43 @@ export function ClosetBoard() {
   }
 
   function caption(item: ClosetItem, brandName?: string | null) {
+    const hidden = item.gift_hidden ? "Hidden" : null;
     const label = lookupLabel(item);
-    if (label) return [item.belongs_to, label].filter(Boolean).join(" · ");
+    if (label) return [item.belongs_to, label, hidden].filter(Boolean).join(" · ");
     const pieces = childrenByParent.get(item.id)?.length ?? 0;
     const setCount = pieces > 0 ? `${pieces + 1} in this set` : null;
-    return [item.belongs_to, item.category, brandName, setCount].filter(Boolean).join(" · ");
+    return [item.belongs_to, item.category, brandName, setCount, hidden].filter(Boolean).join(" · ");
+  }
+
+  function giftIds(item: ClosetItem) {
+    return [item, ...(childrenByParent.get(item.id) ?? [])].map((member) => member.id);
+  }
+
+  async function hideItems(targets: ClosetItem[], hidden: boolean) {
+    if (!profile.id || targets.length === 0) return;
+    const ids = [...new Set(targets.flatMap((item) => giftIds(item)))];
+    if (ids.length === 0) return;
+    setHidingId(targets[0].id);
+    setGiftError(null);
+    try {
+      await setGiftHidden(ids, hidden, profile.id);
+      const hiddenBy = hidden ? profile.id : null;
+      const changed = new Set(ids);
+      setItems((current) =>
+        current?.map((row) => (changed.has(row.id) ? { ...row, gift_hidden: hidden, gift_hidden_by: hiddenBy } : row)) ?? current,
+      );
+      setSheetItem(null);
+      cancelBundle();
+    } catch (err) {
+      setGiftError(err instanceof Error ? err.message : "Could not update that gift.");
+    } finally {
+      setHidingId(null);
+    }
+  }
+
+  function hideSheetItem() {
+    if (!sheetItem) return;
+    void hideItems([sheetItem], !sheetItem.gift_hidden);
   }
 
   function circleFor(item: ClosetItem) {
@@ -362,7 +414,7 @@ export function ClosetBoard() {
 
   function openScreen(next: Screen) {
     setScreen(next);
-    if (next !== "closet") cancelBundle();
+    cancelBundle();
   }
 
   const choosing = bundleMasterId !== null;
@@ -436,6 +488,7 @@ export function ClosetBoard() {
         <FilterSelect label="Category" value={category} options={categories} onChange={setCategory} />
         <FilterSelect label="Tags" value={tag} options={tags} format={titleCase} onChange={setTag} />
       </div>
+      {giftError ? <p className="text-sm text-alert">{giftError}</p> : null}
       {shown.length === 0 ? (
         <p className="py-10 text-sm text-ink/55">
           {screenCount === 0
@@ -460,7 +513,7 @@ export function ClosetBoard() {
             );
             return (
               <li key={item.id} className="relative">
-                {screen === "closet" && readyToBundle(item) ? circleFor(item) : null}
+                {(screen === "closet" || screen === "orders") && readyToBundle(item) ? circleFor(item) : null}
                 {choosing ? <div>{body}</div> : <Link href={`/closet/${item.id}`} className="block">{body}</Link>}
               </li>
             );
@@ -483,22 +536,46 @@ export function ClosetBoard() {
           ))}
         </ul>
       )}
-      {sheetItem ? <ActionSheet name={sheetItem.name} onClose={() => setSheetItem(null)} onBundle={startBundle} /> : null}
+      {sheetItem ? (
+        <ActionSheet
+          name={sheetItem.name}
+          hidden={sheetItem.gift_hidden}
+          onClose={() => setSheetItem(null)}
+          onBundle={startBundle}
+          onHide={hideSheetItem}
+        />
+      ) : null}
       {choosing ? (
         <div className="dock-above fixed inset-x-0 z-50 border-t border-line bg-white px-4 py-3 lg:left-[12.5rem]">
-          {bundleError ? <p className="mx-auto mb-2 max-w-5xl text-sm text-alert">{bundleError}</p> : null}
+          {bundleError || giftError ? (
+            <p className="mx-auto mb-2 max-w-5xl text-sm text-alert">{bundleError || giftError}</p>
+          ) : null}
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <button type="button" onClick={cancelBundle} className="text-sm text-gold-ink">
               Cancel
             </button>
-            <button
-              type="button"
-              disabled={selected.size === 0 || attaching}
-              onClick={() => void attach()}
-              className="h-11 rounded-full bg-gold px-5 text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
-            >
-              {attaching ? "Attaching…" : selected.size === 0 ? "Attach" : `Attach ${selected.size}`}
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!profile.id || hidingId !== null}
+                onClick={() => {
+                  const master = items.find((item) => item.id === bundleMasterId);
+                  if (!master) return;
+                  void hideItems([master, ...items.filter((item) => selected.has(item.id))], !master.gift_hidden);
+                }}
+                className="h-11 rounded-full border border-line bg-white px-5 text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+              >
+                {items.find((item) => item.id === bundleMasterId)?.gift_hidden ? "Show" : "Hide"}
+              </button>
+              <button
+                type="button"
+                disabled={selected.size === 0 || attaching}
+                onClick={() => void attach()}
+                className="h-11 rounded-full bg-gold px-5 text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+              >
+                {attaching ? "Attaching…" : selected.size === 0 ? "Attach" : `Attach ${selected.size}`}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

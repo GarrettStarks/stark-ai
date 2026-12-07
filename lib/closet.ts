@@ -41,11 +41,13 @@ export type ClosetItem = {
   bundle_parent_id: string | null;
   lookup_status: string | null;
   lookup_started_at: string | null;
+  gift_hidden: boolean;
+  gift_hidden_by: string | null;
   created_at: string;
 };
 
 const COLUMNS =
-  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, lookup_status, lookup_started_at, created_at";
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -95,6 +97,8 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     bundle_parent_id: text(row.bundle_parent_id),
     lookup_status: text(row.lookup_status),
     lookup_started_at: text(row.lookup_started_at),
+    gift_hidden: row.gift_hidden === true,
+    gift_hidden_by: text(row.gift_hidden_by),
     created_at: String(row.created_at ?? ""),
   };
 }
@@ -175,6 +179,16 @@ export async function setClosetStatus(ids: string | string[], status: "owned" | 
   if (list.length === 0) return;
   const supabase = client();
   const { error } = await supabase.from("closet_items").update({ status }).in("id", list);
+  if (error) throw new Error(error.message);
+}
+
+export async function setGiftHidden(ids: string[], hidden: boolean, userId: string): Promise<void> {
+  if (ids.length === 0) return;
+  const supabase = client();
+  const { error } = await supabase
+    .from("closet_items")
+    .update(hidden ? { gift_hidden: true, gift_hidden_by: userId } : { gift_hidden: false, gift_hidden_by: null })
+    .in("id", ids);
   if (error) throw new Error(error.message);
 }
 
