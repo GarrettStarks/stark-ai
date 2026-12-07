@@ -25,7 +25,7 @@ export function ClosetProductPicker({ id, seed, onSaved }: { id: string; seed: s
   async function search() {
     const text = query.trim();
     if (text.length < 2) {
-      setError("Enter the brand or the product name.");
+      setError("Enter a product name or paste a link.");
       return;
     }
     request.current?.abort();
@@ -119,7 +119,7 @@ export function ClosetProductPicker({ id, seed, onSaved }: { id: string; seed: s
       <input
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Brand and garment"
+        placeholder="Name, or paste a product link"
         aria-label="Product search"
         className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"
       />
@@ -132,7 +132,7 @@ export function ClosetProductPicker({ id, seed, onSaved }: { id: string; seed: s
       </button>
       {error ? <p className="text-sm text-alert">{error}</p> : null}
       {searched && results.length === 0 ? (
-        <p className="text-sm text-ink/70">No products came back. Try the brand and the garment.</p>
+        <p className="text-sm text-ink/70">No products came back. Try another name, or paste the product link.</p>
       ) : null}
       {results.length > 0 ? (
         <ul className="divide-y divide-line border-y border-line">

@@ -345,7 +345,16 @@ export type ProductHit = {
 
 export async function searchClosetProducts(query: string): Promise<ProductHit[]> {
   const text = query.trim().replace(/\s+/g, " ");
-  if (text.length < 2 || text.length > 120) return [];
+  const direct = pastedPage(text);
+  if (direct) {
+    const html = await readHtml(direct);
+    if (!html) throw new Error("Couldn't open that link.");
+    const draft = productFromHtml(html.html, html.finalUrl, true);
+    if (!draft?.name) throw new Error("Couldn't find a product on that page.");
+    return [toHit(draft, html.finalUrl.toString())];
+  }
+  if (looksLikeLink(text)) throw new Error("That product link is not usable.");
+  if (text.length < 2 || text.length > 200) return [];
   const pages = await searchWeb(text, 8);
   const words = text.toLowerCase().split(/\s+/).filter((word) => word.length > 2);
   const hits = await Promise.all(
@@ -355,7 +364,7 @@ export async function searchClosetProducts(query: string): Promise<ProductHit[]>
       try {
         const html = await readHtml(url);
         if (!html) return null;
-        const draft = productFromHtml(html.html, html.finalUrl);
+        const draft = productFromHtml(html.html, html.finalUrl, true);
         if (!draft?.name) return null;
         const pageUrl = html.finalUrl.toString();
         return { hit: toHit(draft, pageUrl), score: rankQuery(draft, pageUrl, words) };
@@ -387,9 +396,26 @@ function rankQuery(draft: Draft, pageUrl: string, words: string[]) {
   return words.reduce((score, word) => score + (hay.includes(word) ? 1 : 0), 0);
 }
 
+function looksLikeLink(value: string) {
+  return /^https?:\/\//i.test(value) || /^(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?:[/?#]|$)/i.test(value);
+}
+
+function pastedPage(value: string): URL | null {
+  if (!value || /\s/.test(value) || !looksLikeLink(value)) return null;
+  let text = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+  text = text.replace(/[),.;]+$/, "");
+  try {
+    const url = new URL(text);
+    if (url.protocol === "http:") url.protocol = "https:";
+    return publicHttps(url.toString());
+  } catch {
+    return null;
+  }
+}
+
 export async function replaceClosetProduct(id: string, accessToken: string, pageUrl: string): Promise<void> {
-  const url = publicHttps(pageUrl);
-  if (!url || !usefulPage(url.toString())) throw new Error("That product link is not usable.");
+  const url = pastedPage(pageUrl.trim()) ?? publicHttps(pageUrl);
+  if (!url) throw new Error("That product link is not usable.");
   const supabase = authed(accessToken);
   const { data: row, error } = await supabase
     .from("closet_items")
@@ -405,19 +431,19 @@ export async function replaceClosetProduct(id: string, accessToken: string, page
   }
   const html = await readHtml(url);
   if (!html) throw new Error("Couldn't open that product page.");
-  const draft = productFromHtml(html.html, html.finalUrl);
+  const draft = productFromHtml(html.html, html.finalUrl, true);
   if (!draft?.name) throw new Error("Couldn't read a product from that page.");
   const photo = draft.image ? await storeProductImage(supabase, id, draft.image) : null;
   const patch: Record<string, unknown> = {
     lookup_status: "found",
     name: draft.name,
     brand: draft.brand,
+    category: draft.category,
+    color: draft.color,
+    material: draft.material,
     retailer: draft.retailer,
     product_url: html.finalUrl.toString(),
     retail_value: draft.price,
-    ...(draft.category ? { category: draft.category } : {}),
-    ...(draft.color ? { color: draft.color } : {}),
-    ...(draft.material ? { material: draft.material } : {}),
     ...(draft.currency ? { currency: draft.currency } : {}),
     ...(photo ? { photo_url: photo, photo_crop: null } : row.source_photo_url ? { photo_url: row.source_photo_url, photo_crop: null } : {}),
     ...(row.status === "processing" ? { status: "owned" } : {}),
@@ -511,7 +537,7 @@ async function readHtml(url: URL): Promise<{ html: string; finalUrl: URL } | nul
   return { html, finalUrl };
 }
 
-function productFromHtml(html: string, pageUrl: URL): Draft | null {
+function productFromHtml(html: string, pageUrl: URL, loose = false): Draft | null {
   const drafts: Draft[] = [];
   for (const raw of jsonLd(html)) walk(raw, pageUrl, drafts);
   const title = meta(html, "og:title");
@@ -528,11 +554,14 @@ function productFromHtml(html: string, pageUrl: URL): Draft | null {
     }
     return chosen;
   }
-  if ((meta(html, "og:type") ?? "").toLowerCase() !== "product" || !title) return null;
+  const heading = title || (loose ? documentTitle(html) : null);
+  const productPath = /\/products?\/|\/p\/|\/prd-|\/ip\/|\/dp\/|\/gp\/product\//i.test(pageUrl.pathname);
+  const ogProduct = (meta(html, "og:type") ?? "").toLowerCase() === "product";
+  if (!heading || (!loose && !ogProduct && !productPath)) return null;
   const image = meta(html, "og:image");
   const price = numberOrNull(meta(html, "product:price:amount"));
   return {
-    name: clip(title, 200),
+    name: clip(heading, 200),
     brand: clip(meta(html, "product:brand"), 80),
     category: null,
     color: null,
@@ -542,6 +571,13 @@ function productFromHtml(html: string, pageUrl: URL): Draft | null {
     currency: clip(meta(html, "product:price:currency"), 8),
     retailer: clip(site, 80),
   };
+}
+
+function documentTitle(html: string): string | null {
+  const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match) return null;
+  const title = decode(match[1]).replace(/\s+/g, " ").trim();
+  return title || null;
 }
 
 function score(draft: Draft, title: string | null) {
