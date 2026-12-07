@@ -4,10 +4,12 @@ import { AppShell } from "@/components/shell/AppShell";
 
 export const metadata: Metadata = { title: "Closet" };
 
-export default function ClosetPage() {
+export default async function ClosetPage({ searchParams }: { searchParams: Promise<{ screen?: string }> }) {
+  const { screen } = await searchParams;
+  const initialScreen = screen === "orders" || screen === "returns" || screen === "wishlist" ? screen : "closet";
   return (
     <AppShell>
-      <ClosetBoard />
+      <ClosetBoard initialScreen={initialScreen} />
     </AppShell>
   );
 }

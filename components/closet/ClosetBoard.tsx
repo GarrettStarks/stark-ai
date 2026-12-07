@@ -1,21 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
-import { attachToBundle, closetDateLabel, closetDatePast, listClosetItems, resolvePhotoMap, setGiftHidden, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
+import { attachToBundle, closetDateLabel, closetDatePast, listClosetItems, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type Wearer, type WishlistItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
 type View = "card" | "list";
-type Screen = "closet" | "orders" | "returns";
+type Screen = "closet" | "orders" | "returns" | "wishlist";
 
 const SCREENS: { id: Screen; label: string }[] = [
   { id: "closet", label: "Closet" },
   { id: "orders", label: "Orders" },
   { id: "returns", label: "Returns" },
+  { id: "wishlist", label: "Wishlist" },
 ];
 
 function onOrder(item: ClosetItem) {
@@ -232,7 +233,7 @@ function ActionSheet({
   name: string;
   hidden: boolean;
   onClose: () => void;
-  onBundle: () => void;
+  onBundle?: () => void;
   onHide: () => void;
 }) {
   return (
@@ -241,15 +242,119 @@ function ActionSheet({
       <div className="relative w-full rounded-t-3xl bg-white px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
         <p className="truncate text-sm text-ink/55">{name}</p>
-        <button type="button" onClick={onBundle} className="mt-1 flex h-12 w-full items-center text-left text-base text-ink">
-          Bundle
-        </button>
-        <button type="button" onClick={onHide} className="flex h-12 w-full items-center text-left text-base text-ink">
+        {onBundle ? (
+          <button type="button" onClick={onBundle} className="mt-1 flex h-12 w-full items-center text-left text-base text-ink">
+            Bundle
+          </button>
+        ) : null}
+        <button type="button" onClick={onHide} className={cn("flex h-12 w-full items-center text-left text-base text-ink", onBundle ? "" : "mt-1")}>
           {hidden ? "Show" : "Hide"}
         </button>
       </div>
     </div>
   );
+}
+
+function WishlistList({
+  items,
+  error,
+  view,
+  season,
+  purpose,
+  onActions,
+}: {
+  items: WishlistItem[] | null;
+  error: string | null;
+  view: View;
+  season: string;
+  purpose: string;
+  onActions: (item: WishlistItem) => void;
+}) {
+  if (error) return <p className="text-sm text-alert">{error}</p>;
+  if (!items) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
+  const shown = items.filter((item) => {
+    if (season !== "all" && item.season !== season) return false;
+    if (purpose !== "all" && item.purpose !== purpose) return false;
+    return true;
+  });
+  if (shown.length === 0) {
+    return <p className="py-10 text-sm text-ink/55">{items.length === 0 ? "Nothing on the wishlist." : "Nothing in this filter."}</p>;
+  }
+  if (view === "list") {
+    return (
+      <ul className="divide-y divide-line border-y border-line">
+        {shown.map((item) => (
+          <li key={item.id}>
+            <WishLink item={item} className="flex items-center gap-3 py-3">
+              <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                <FramedPhoto src={item.image_url ?? undefined} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm text-ink">{item.name}</span>
+                <WishCaption item={item} />
+              </span>
+              <WishPrice item={item} />
+            </WishLink>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {shown.map((item) => (
+        <li key={item.id} className="relative">
+          <SelectCircle checked={false} label={`Actions for ${item.name}`} onClick={() => onActions(item)} />
+          <WishLink item={item} className="block">
+            <span className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+              <FramedPhoto src={item.image_url ?? undefined} />
+            </span>
+            <span className="mt-2 block truncate text-sm text-ink">{item.name}</span>
+            <WishCaption item={item} />
+            <span className="mt-1 block">
+              <WishPrice item={item} />
+            </span>
+          </WishLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function WishLink({ item, className, children }: { item: WishlistItem; className: string; children: ReactNode }) {
+  return (
+    <Link href={`/closet/wishlist/${item.id}`} className={className}>
+      {children}
+    </Link>
+  );
+}
+
+function WishCaption({ item }: { item: WishlistItem }) {
+  const text = [item.size, item.season ? titleCase(item.season) : null, item.purpose ? titleCase(item.purpose) : null]
+    .filter(Boolean)
+    .join(" · ");
+  const hidden = item.gift_hidden ? <span className="text-alert">Hidden</span> : null;
+  if (!text && !hidden) return null;
+  return (
+    <span className="mt-1 block truncate text-xs text-ink/50">
+      {hidden}
+      {hidden && text ? " · " : null}
+      {text}
+    </span>
+  );
+}
+
+function WishPrice({ item }: { item: WishlistItem }) {
+  if (item.price == null) return null;
+  return <span className="shrink-0 text-sm text-ink">{wishMoney(item.price, item.currency)}</span>;
+}
+
+function wishMoney(value: number, currency: string) {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
+  } catch {
+    return `${currency} ${value.toFixed(2)}`;
+  }
 }
 
 function matchesFilter(item: ClosetItem, person: PersonFilter, brand: string, category: string, tag: string) {
@@ -260,7 +365,7 @@ function matchesFilter(item: ClosetItem, person: PersonFilter, brand: string, ca
   return true;
 }
 
-export function ClosetBoard() {
+export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Screen }) {
   const { profile, loading: authLoading } = useAuth();
   const [items, setItems] = useState<ClosetItem[] | null>(null);
   const [photos, setPhotos] = useState<Map<string, string>>(new Map());
@@ -269,7 +374,7 @@ export function ClosetBoard() {
   const [category, setCategory] = useState("all");
   const [tag, setTag] = useState("all");
   const [view, setView] = useState<View>("card");
-  const [screen, setScreen] = useState<Screen>("closet");
+  const [screen, setScreen] = useState<Screen>(initialScreen);
   const [error, setError] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [sheetItem, setSheetItem] = useState<ClosetItem | null>(null);
@@ -280,6 +385,11 @@ export function ClosetBoard() {
   const [giftError, setGiftError] = useState<string | null>(null);
   const [hidingId, setHidingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [wishes, setWishes] = useState<WishlistItem[] | null>(null);
+  const [wishError, setWishError] = useState<string | null>(null);
+  const [wishSheet, setWishSheet] = useState<WishlistItem | null>(null);
+  const [season, setSeason] = useState("all");
+  const [purpose, setPurpose] = useState("all");
 
   useEffect(() => {
     if (authLoading || person !== null) return;
@@ -302,6 +412,20 @@ export function ClosetBoard() {
       cancel = true;
     };
   }, [reloadKey]);
+
+  useEffect(() => {
+    let cancel = false;
+    listWishlist()
+      .then((next) => {
+        if (!cancel) setWishes(next);
+      })
+      .catch((err: unknown) => {
+        if (!cancel) setWishError(err instanceof Error ? err.message : "Couldn't load the wishlist.");
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
 
   const processing = items?.some((item) => item.lookup_status === "processing") ?? false;
   useEffect(() => {
@@ -461,6 +585,31 @@ export function ClosetBoard() {
     void hideItems([sheetItem], !sheetItem.gift_hidden);
   }
 
+  async function hideWishes(targets: WishlistItem[], hidden: boolean) {
+    if (!profile.id || targets.length === 0) return;
+    const ids = [...new Set(targets.map((item) => item.id))];
+    setHidingId(targets[0].id);
+    setGiftError(null);
+    try {
+      await setWishlistHidden(ids, hidden, profile.id);
+      const hiddenBy = hidden ? profile.id : null;
+      const changed = new Set(ids);
+      setWishes((current) =>
+        current?.map((row) => (changed.has(row.id) ? { ...row, gift_hidden: hidden, gift_hidden_by: hiddenBy } : row)) ?? current,
+      );
+      setWishSheet(null);
+    } catch (err) {
+      setGiftError(err instanceof Error ? err.message : "Could not update that gift.");
+    } finally {
+      setHidingId(null);
+    }
+  }
+
+  function hideWishSheet() {
+    if (!wishSheet || hidingId) return;
+    void hideWishes([wishSheet], !wishSheet.gift_hidden);
+  }
+
   function circleFor(item: ClosetItem) {
     if (bundleMasterId) {
       if (item.id === bundleMasterId) return <SelectCircle checked locked label="Master item" />;
@@ -480,6 +629,11 @@ export function ClosetBoard() {
   function openScreen(next: Screen) {
     setScreen(next);
     cancelBundle();
+    setWishSheet(null);
+    const url = next === "closet" ? "/closet" : `/closet?screen=${next}`;
+    if (`${window.location.pathname}${window.location.search}` !== url) {
+      window.history.replaceState(window.history.state, "", url);
+    }
   }
 
   const choosing = bundleMasterId !== null;
@@ -490,7 +644,9 @@ export function ClosetBoard() {
         ? "Pieces on the way. Keep one to add it to the closet."
         : screen === "returns"
           ? "Pieces you're sending back."
-          : "Clothes, shoes, jewelry, and everything else you already own.";
+          : screen === "wishlist"
+            ? "Things you want."
+            : "Clothes, shoes, jewelry, and everything else you already own.";
 
   return (
     <div className={cn("mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 lg:px-8", choosing && "pb-28")}>
@@ -517,47 +673,69 @@ export function ClosetBoard() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            aria-label="Add item"
-            onClick={() => setCapturing(true)}
-            className="flex h-10 w-10 shrink-0 items-center justify-center text-ink"
-          >
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-            </svg>
-          </button>
+          {screen === "wishlist" ? (
+            <span className="h-10 w-10 shrink-0" />
+          ) : (
+            <button
+              type="button"
+              aria-label="Add item"
+              onClick={() => setCapturing(true)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center text-ink"
+            >
+              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
-          {(["all", ...WEARERS] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={person === value}
-              onClick={() => {
-                setPerson(value);
-                rememberPerson(profile.id, value);
-              }}
-              className={cn(
-                "h-10 rounded-full border px-4 text-sm",
-                person === value ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
-              )}
-            >
-              {value === "all" ? "All" : value}
-            </button>
-          ))}
-        </div>
+      <div className={cn("flex flex-wrap items-center justify-between gap-3", screen === "wishlist" && "justify-end")}>
+        {screen === "wishlist" ? null : (
+          <div className="flex gap-2">
+            {(["all", ...WEARERS] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={person === value}
+                onClick={() => {
+                  setPerson(value);
+                  rememberPerson(profile.id, value);
+                }}
+                className={cn(
+                  "h-10 rounded-full border px-4 text-sm",
+                  person === value ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
+                )}
+              >
+                {value === "all" ? "All" : value}
+              </button>
+            ))}
+          </div>
+        )}
         {choosing ? null : <LayoutToggle view={view} onChange={setView} />}
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        <FilterSelect label="Brand" value={brand} options={brands} onChange={setBrand} />
-        <FilterSelect label="Category" value={category} options={categories} onChange={setCategory} />
-        <FilterSelect label="Tags" value={tag} options={tags} format={titleCase} onChange={setTag} />
-      </div>
+      {screen === "wishlist" ? (
+        <div className="grid grid-cols-2 gap-2">
+          <FilterSelect label="Season" value={season} options={uniqueValues((wishes ?? []).map((item) => item.season))} format={titleCase} onChange={setSeason} />
+          <FilterSelect label="Purpose" value={purpose} options={uniqueValues((wishes ?? []).map((item) => item.purpose))} format={titleCase} onChange={setPurpose} />
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          <FilterSelect label="Brand" value={brand} options={brands} onChange={setBrand} />
+          <FilterSelect label="Category" value={category} options={categories} onChange={setCategory} />
+          <FilterSelect label="Tags" value={tag} options={tags} format={titleCase} onChange={setTag} />
+        </div>
+      )}
       {giftError ? <p className="text-sm text-alert">{giftError}</p> : null}
-      {shown.length === 0 ? (
+      {screen === "wishlist" ? (
+        <WishlistList
+          items={wishes}
+          error={wishError}
+          view={view}
+          season={season}
+          purpose={purpose}
+          onActions={setWishSheet}
+        />
+      ) : shown.length === 0 ? (
         <p className="py-10 text-sm text-ink/55">
           {screenCount === 0
             ? screen === "orders"
@@ -610,6 +788,14 @@ export function ClosetBoard() {
           ))}
         </ul>
       )}
+      {wishSheet ? (
+        <ActionSheet
+          name={wishSheet.name}
+          hidden={wishSheet.gift_hidden}
+          onClose={() => setWishSheet(null)}
+          onHide={hideWishSheet}
+        />
+      ) : null}
       {sheetItem ? (
         <ActionSheet
           name={sheetItem.name}

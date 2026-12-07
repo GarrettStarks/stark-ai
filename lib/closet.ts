@@ -144,6 +144,67 @@ function objectPath(value: string) {
   return value.replace(/^closet-photos\//, "");
 }
 
+export type WishlistItem = {
+  id: string;
+  name: string;
+  link: string | null;
+  image_url: string | null;
+  size: string | null;
+  price: number | null;
+  currency: string;
+  season: string | null;
+  purpose: string | null;
+  notes: string | null;
+  gift_hidden: boolean;
+  gift_hidden_by: string | null;
+  created_at: string;
+};
+
+export function wishlistLink(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+const WISH_COLUMNS = "id, name, link, image_url, size, price, currency, season, purpose, notes, gift_hidden, gift_hidden_by, created_at";
+
+function asWishlist(row: Record<string, unknown>): WishlistItem {
+  return {
+    id: String(row.id),
+    name: text(row.name) ?? "Wishlist item",
+    link: text(row.link),
+    image_url: wishlistLink(text(row.image_url)),
+    size: text(row.size),
+    price: num(row.price),
+    currency: text(row.currency) ?? "USD",
+    season: text(row.season),
+    purpose: text(row.purpose),
+    notes: text(row.notes),
+    gift_hidden: row.gift_hidden === true,
+    gift_hidden_by: text(row.gift_hidden_by),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+export async function listWishlist(): Promise<WishlistItem[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_wishlist").select(WISH_COLUMNS).order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => asWishlist(row as Record<string, unknown>));
+}
+
+export async function getWishlistItem(id: string): Promise<WishlistItem | null> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_wishlist").select(WISH_COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? asWishlist(data as Record<string, unknown>) : null;
+}
+
 export async function listClosetItems(): Promise<ClosetItem[]> {
   const supabase = client();
   const { data, error } = await supabase.from("closet_items").select(ITEM_SELECT).order("created_at", { ascending: false });
@@ -300,6 +361,18 @@ export async function setGiftHidden(ids: string[], hidden: boolean, userId: stri
     .update(hidden ? { gift_hidden: true, gift_hidden_by: userId } : { gift_hidden: false, gift_hidden_by: null })
     .in("id", ids);
   if (error) throw new Error(error.message);
+}
+
+export async function setWishlistHidden(ids: string[], hidden: boolean, userId: string): Promise<void> {
+  if (ids.length === 0) return;
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_wishlist")
+    .update(hidden ? { gift_hidden: true, gift_hidden_by: userId } : { gift_hidden: false, gift_hidden_by: null })
+    .in("id", ids)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if ((updated.data?.length ?? 0) !== ids.length) throw new Error("Couldn't update that gift.");
 }
 
 export async function resolvePhoto(value: string | null): Promise<string | null> {
