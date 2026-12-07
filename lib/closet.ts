@@ -39,11 +39,13 @@ export type ClosetItem = {
   wear_count: number;
   notes: string | null;
   bundle_parent_id: string | null;
+  lookup_status: string | null;
+  lookup_started_at: string | null;
   created_at: string;
 };
 
 const COLUMNS =
-  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, created_at";
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, lookup_status, lookup_started_at, created_at";
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -91,6 +93,8 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     wear_count: num(row.wear_count) ?? 0,
     notes: text(row.notes),
     bundle_parent_id: text(row.bundle_parent_id),
+    lookup_status: text(row.lookup_status),
+    lookup_started_at: text(row.lookup_started_at),
     created_at: String(row.created_at ?? ""),
   };
 }
@@ -148,6 +152,24 @@ export async function detachFromBundle(childId: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+const CARRIERS: { name: string; pattern: RegExp; href: (number: string) => string }[] = [
+  { name: "FedEx", pattern: /FedEx\s+([A-Z0-9]+)/i, href: (number) => `https://www.fedex.com/fedextrack/?trknbr=${number}` },
+  { name: "EVRI", pattern: /EVRI\s+([A-Z0-9]+)/i, href: (number) => `https://www.evri.com/track/parcel/${number}/details` },
+  { name: "UPS", pattern: /UPS\s+([A-Z0-9]+)/i, href: (number) => `https://www.ups.com/track?tracknum=${number}` },
+  { name: "USPS", pattern: /USPS\s+([A-Z0-9]+)/i, href: (number) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${number}` },
+  { name: "DHL", pattern: /DHL\s+([A-Z0-9]+)/i, href: (number) => `https://www.dhl.com/us-en/home/tracking.html?tracking-id=${number}` },
+];
+
+export function shipmentLink(notes: string | null): { carrier: string; number: string; href: string } | null {
+  if (!notes) return null;
+  for (const carrier of CARRIERS) {
+    const match = notes.match(carrier.pattern);
+    if (!match) continue;
+    return { carrier: carrier.name, number: match[1], href: carrier.href(match[1]) };
+  }
+  return null;
+}
+
 export async function setClosetStatus(ids: string | string[], status: "owned" | "returned"): Promise<void> {
   const list = [ids].flat();
   if (list.length === 0) return;
@@ -187,42 +209,69 @@ export async function resolvePhotoMap(items: ClosetItem[]): Promise<Map<string, 
   return map;
 }
 
-export async function saveClosetPhoto(input: {
-  wearer: Wearer;
-  userId: string;
-  original: Blob;
-  cutout: Blob;
-}): Promise<string> {
+export type ClosetDetails = {
+  name: string;
+  brand: string;
+  category: string;
+  subcategory: string;
+  color: string;
+  material: string;
+  hardware_color: string;
+  size_label: string;
+  retailer: string;
+  order_number: string;
+  purchase_date: string;
+  return_by: string;
+  price_paid: string;
+  retail_value: string;
+  product_url: string;
+  occasion: string;
+  notes: string;
+  tags: string;
+};
+
+function blank(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function amount(value: string, label: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const number = Number(trimmed);
+  if (!Number.isFinite(number)) throw new Error(`Enter a number for ${label}.`);
+  return number;
+}
+
+export async function saveClosetDetails(id: string, details: ClosetDetails): Promise<void> {
   const supabase = client();
-  const id = crypto.randomUUID();
-  const originalPath = `${id}/original.jpg`;
-  const cutoutPath = `${id}/cutout.png`;
-  const uploaded: string[] = [];
-  const originalUp = await supabase.storage.from(CLOSET_BUCKET).upload(originalPath, input.original, {
-    contentType: "image/jpeg",
-  });
-  if (originalUp.error) throw new Error(originalUp.error.message);
-  uploaded.push(originalPath);
-  const cutoutUp = await supabase.storage.from(CLOSET_BUCKET).upload(cutoutPath, input.cutout, {
-    contentType: "image/png",
-  });
-  if (cutoutUp.error) {
-    await supabase.storage.from(CLOSET_BUCKET).remove(uploaded);
-    throw new Error(cutoutUp.error.message);
-  }
-  uploaded.push(cutoutPath);
-  const { error } = await supabase.from("closet_items").insert({
-    id,
-    owner_user_id: input.userId,
-    belongs_to: input.wearer,
-    name: "New item",
-    status: "owned",
-    photo_url: cutoutPath,
-    source_photo_url: originalPath,
-  });
-  if (error) {
-    await supabase.storage.from(CLOSET_BUCKET).remove(uploaded);
-    throw new Error(error.message);
-  }
-  return id;
+  const { error } = await supabase
+    .from("closet_items")
+    .update({
+      name: details.name.trim() || "New item",
+      brand: blank(details.brand),
+      category: blank(details.category),
+      subcategory: blank(details.subcategory),
+      color: blank(details.color),
+      material: blank(details.material),
+      hardware_color: blank(details.hardware_color),
+      size_label: blank(details.size_label),
+      retailer: blank(details.retailer),
+      order_number: blank(details.order_number),
+      purchase_date: blank(details.purchase_date),
+      return_by: blank(details.return_by),
+      price_paid: amount(details.price_paid, "cost"),
+      retail_value: amount(details.retail_value, "est value"),
+      product_url: blank(details.product_url),
+      occasion: blank(details.occasion),
+      notes: blank(details.notes),
+      tags: details.tags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+      status: "owned",
+      lookup_status: "manual",
+    })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
 }

@@ -25,6 +25,17 @@ function inCloset(item: ClosetItem) {
   return !onOrder(item) && item.status !== "returned";
 }
 
+function lookupLabel(item: ClosetItem): string | null {
+  if (item.lookup_status === "processing") return "Processing";
+  if (item.lookup_status === "not_found") return "Couldn't find this";
+  if (item.lookup_status === "failed") return "Search failed";
+  return null;
+}
+
+function readyToBundle(item: ClosetItem) {
+  return item.lookup_status == null || item.lookup_status === "found" || item.lookup_status === "manual";
+}
+
 function uniqueValues(values: Array<string | null>): string[] {
   return [...new Set(values.filter((value): value is string => Boolean(value)))].sort((a, b) =>
     a.localeCompare(b),
@@ -214,6 +225,7 @@ export function ClosetBoard() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bundleError, setBundleError] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (authLoading || person !== null) return;
@@ -235,7 +247,14 @@ export function ClosetBoard() {
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [reloadKey]);
+
+  const processing = items?.some((item) => item.lookup_status === "processing") ?? false;
+  useEffect(() => {
+    if (!processing) return;
+    const timer = window.setInterval(() => setReloadKey((value) => value + 1), 4000);
+    return () => window.clearInterval(timer);
+  }, [processing]);
 
   if (capturing) return <ClosetCapture onCancel={() => setCapturing(false)} />;
   if (error) return <p className="px-4 py-8 text-sm text-alert">{error}</p>;
@@ -318,6 +337,8 @@ export function ClosetBoard() {
   }
 
   function caption(item: ClosetItem, brandName?: string | null) {
+    const label = lookupLabel(item);
+    if (label) return [item.belongs_to, label].filter(Boolean).join(" · ");
     const pieces = childrenByParent.get(item.id)?.length ?? 0;
     const setCount = pieces > 0 ? `${pieces + 1} in this set` : null;
     return [item.belongs_to, item.category, brandName, setCount].filter(Boolean).join(" · ");
@@ -439,7 +460,7 @@ export function ClosetBoard() {
             );
             return (
               <li key={item.id} className="relative">
-                {screen === "closet" ? circleFor(item) : null}
+                {screen === "closet" && readyToBundle(item) ? circleFor(item) : null}
                 {choosing ? <div>{body}</div> : <Link href={`/closet/${item.id}`} className="block">{body}</Link>}
               </li>
             );

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, setClosetStatus, type ClosetItem } from "@/lib/closet";
+import { ClosetManualForm } from "@/components/closet/ClosetManualForm";
+import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, setClosetStatus, shipmentLink, type ClosetItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 const FIELDS: { key: keyof ClosetItem; label: string }[] = [
@@ -42,6 +43,9 @@ export function ClosetDetail({ id }: { id: string }) {
   const [setOpen, setSetOpen] = useState(false);
   const [deciding, setDeciding] = useState<"owned" | "returned" | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [entering, setEntering] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const kicked = useRef<string | null>(null);
 
   useEffect(() => {
     let cancel = false;
@@ -51,6 +55,7 @@ export function ClosetDetail({ id }: { id: string }) {
     setSetOpen(false);
     setMissing(false);
     setError(null);
+    setEntering(false);
     getClosetItem(id)
       .then(async (next) => {
         if (cancel) return;
@@ -76,6 +81,53 @@ export function ClosetDetail({ id }: { id: string }) {
       cancel = true;
     };
   }, [id, router]);
+
+  useEffect(() => {
+    if (item?.lookup_status !== "processing") return;
+    const timer = window.setInterval(() => {
+      void refreshItem();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [id, item?.lookup_status]);
+
+  useEffect(() => {
+    if (!item || item.lookup_status !== "processing") return;
+    const started = item.lookup_started_at ? Date.parse(item.lookup_started_at) : 0;
+    const stale = !started || Date.now() - started > 2 * 60 * 1000;
+    const key = `${item.id}:${item.lookup_started_at ?? ""}`;
+    if (!stale || kicked.current === key) return;
+    kicked.current = key;
+    void fetch(`/api/closet/${item.id}/lookup`, { method: "POST" });
+  }, [item]);
+
+  async function refreshItem() {
+    try {
+      const next = await getClosetItem(id);
+      if (!next || next.bundle_parent_id) return;
+      const nextPieces = await listBundlePieces(next.id);
+      setItem(next);
+      setPieces(nextPieces);
+      setPhotos(await resolvePhotoMap([next, ...nextPieces]));
+    } catch {
+      // The next poll tries again.
+    }
+  }
+
+  async function retryLookup() {
+    if (!item) return;
+    setRetrying(true);
+    setDecisionError(null);
+    try {
+      const response = await fetch(`/api/closet/${item.id}/lookup`, { method: "POST" });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Couldn't try that search again.");
+      setItem({ ...item, lookup_status: "processing", lookup_started_at: null, status: "processing" });
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : "Couldn't try that search again.");
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function decide(status: "owned" | "returned") {
     if (!item) return;
@@ -136,6 +188,15 @@ export function ClosetDetail({ id }: { id: string }) {
   const others = family.filter((member) => member.id !== active.id);
   const colors = [...new Set(family.map((member) => member.color).filter((color): color is string => Boolean(color)))];
   const arriving = family.some((member) => member.status === "ordered" || member.status === "shipped");
+  const shipment = shipmentLink(item.notes) ?? pieces.map((piece) => shipmentLink(piece.notes)).find((link) => link) ?? null;
+  const lookup =
+    item.lookup_status === "processing"
+      ? "Processing"
+      : item.lookup_status === "not_found"
+        ? "Couldn't find this"
+        : item.lookup_status === "failed"
+          ? "Search failed"
+          : null;
 
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 py-6">
@@ -167,9 +228,46 @@ export function ClosetDetail({ id }: { id: string }) {
       <div>
         <h1 className="font-display text-3xl text-ink">{item.name}</h1>
         <p className="mt-1 text-sm text-ink/55">
-          {item.belongs_to} · {item.status}
+          {item.belongs_to} · {lookup ?? item.status}
         </p>
       </div>
+      {item.lookup_status === "processing" ? (
+        <p className="text-sm text-ink/70">Looking for this product online.</p>
+      ) : null}
+      {item.lookup_status === "not_found" && !entering ? (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-ink/70">Couldn't find this product online.</p>
+          <button
+            type="button"
+            onClick={() => setEntering(true)}
+            className="h-12 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
+          >
+            Enter details
+          </button>
+        </div>
+      ) : null}
+      {item.lookup_status === "not_found" && entering ? (
+        <ClosetManualForm
+          id={item.id}
+          onSaved={() => {
+            setEntering(false);
+            void refreshItem();
+          }}
+        />
+      ) : null}
+      {item.lookup_status === "failed" ? (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-ink/70">The search could not run.</p>
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={() => void retryLookup()}
+            className="h-12 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+          >
+            {retrying ? "Trying…" : "Try again"}
+          </button>
+        </div>
+      ) : null}
       {arriving ? (
         <div className="flex gap-2">
           <button
@@ -190,9 +288,19 @@ export function ClosetDetail({ id }: { id: string }) {
           </button>
         </div>
       ) : null}
+      {arriving && shipment ? (
+        <a
+          href={shipment.href}
+          target="_blank"
+          rel="noreferrer"
+          className="flex h-12 items-center justify-center rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase"
+        >
+          Track Shipment
+        </a>
+      ) : null}
       {decisionError ? <p className="text-sm text-alert">{decisionError}</p> : null}
       {pieces.length > 0 && colors.length > 0 ? <p className="text-sm text-ink/70">{colors.join(", ")}</p> : null}
-      {waiting ? <p className="text-sm leading-relaxed text-ink/60">Details will be added after the photo is reviewed.</p> : null}
+      {waiting && !lookup ? <p className="text-sm leading-relaxed text-ink/60">Details will be added after the photo is reviewed.</p> : null}
       {pieces.length > 0 ? (
         <section>
           <button

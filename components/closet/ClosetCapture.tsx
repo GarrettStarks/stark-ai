@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { saveClosetPhoto, WEARERS, type Wearer } from "@/lib/closet";
-import { prepareClosetPhoto } from "@/lib/cutout";
+import { WEARERS, type Wearer } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
@@ -12,12 +11,10 @@ export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
   const { profile } = useAuth();
   const first = profile.displayName.trim().split(/\s+/)[0];
   const [wearer, setWearer] = useState<Wearer>(first === "Crystal" ? "Crystal" : "Garrett");
-  const [phase, setPhase] = useState<"idle" | "working" | "ready">("idle");
-  const [status, setStatus] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const originalRef = useRef<Blob | null>(null);
-  const cutoutRef = useRef<Blob | null>(null);
+  const photoRef = useRef<Blob | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -29,43 +26,33 @@ export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
   async function onFile(file: File | undefined) {
     if (!file) return;
     setError(null);
-    setPhase("working");
-    setStatus("Removing the background. The first photo can take a moment.");
     if (preview) URL.revokeObjectURL(preview);
     setPreview(null);
-    originalRef.current = null;
-    cutoutRef.current = null;
+    photoRef.current = null;
     try {
-      const prepared = await prepareClosetPhoto(file, setStatus);
-      originalRef.current = prepared.original;
-      cutoutRef.current = prepared.cutout;
-      setPreview(URL.createObjectURL(prepared.cutout));
-      setPhase("ready");
-      setStatus(null);
+      const jpeg = await toJpeg(file);
+      photoRef.current = jpeg;
+      setPreview(URL.createObjectURL(jpeg));
     } catch (err) {
-      setPhase("idle");
-      setStatus(null);
-      setError(err instanceof Error ? err.message : "Couldn't prepare that photo.");
+      setError(err instanceof Error ? err.message : "Couldn't read that photo.");
     }
   }
 
-  async function save() {
-    if (!profile.id || !originalRef.current || !cutoutRef.current) return;
-    setPhase("working");
+  async function add() {
+    if (!photoRef.current) return;
+    setSaving(true);
     setError(null);
-    setStatus("Saving…");
     try {
-      const id = await saveClosetPhoto({
-        wearer,
-        userId: profile.id,
-        original: originalRef.current,
-        cutout: cutoutRef.current,
-      });
-      router.push(`/closet/${id}`);
+      const body = new FormData();
+      body.set("wearer", wearer);
+      body.set("photo", photoRef.current, "original.jpg");
+      const response = await fetch("/api/closet", { method: "POST", body });
+      const payload = (await response.json()) as { id?: string; error?: string };
+      if (!response.ok || !payload.id) throw new Error(payload.error || "Couldn't save that item.");
+      router.push(`/closet/${payload.id}`);
       router.refresh();
     } catch (err) {
-      setPhase("ready");
-      setStatus(null);
+      setSaving(false);
       setError(err instanceof Error ? err.message : "Couldn't save that item.");
     }
   }
@@ -77,7 +64,7 @@ export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
       </button>
       <h1 className="font-display text-3xl text-ink">Add item</h1>
       <p className="text-sm leading-relaxed text-ink/60">
-        Take a photo of one item. The background is removed and the piece is placed on white. Other details can be filled in later.
+        Take a photo of one item. It is saved right away, then matched to a product online.
       </p>
       <div>
         <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-ink/50">Whose item</p>
@@ -86,6 +73,7 @@ export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
             <button
               key={name}
               type="button"
+              disabled={saving}
               onClick={() => setWearer(name)}
               className={cn(
                 "h-12 rounded-full border text-sm",
@@ -111,13 +99,12 @@ export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
       />
       <button
         type="button"
-        disabled={phase === "working"}
+        disabled={saving}
         onClick={() => inputRef.current?.click()}
         className="h-12 rounded-full border border-gold text-sm font-semibold tracking-[0.14em] text-gold-ink uppercase disabled:opacity-40"
       >
         {preview ? "Retake photo" : "Take photo"}
       </button>
-      {status ? <p className="text-sm text-ink/70">{status}</p> : null}
       {error ? (
         <p className="text-sm text-alert" role="alert">
           {error}
@@ -125,17 +112,33 @@ export function ClosetCapture({ onCancel }: { onCancel: () => void }) {
       ) : null}
       {preview ? (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
-          <img src={preview} alt="Item on a white background" className="aspect-square w-full object-contain" />
+          <img src={preview} alt="Photo of the item" className="aspect-square w-full object-contain" />
         </div>
       ) : null}
       <button
         type="button"
-        disabled={phase !== "ready" || !profile.id}
-        onClick={() => void save()}
+        disabled={!preview || saving || !profile.id}
+        onClick={() => void add()}
         className="h-14 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
       >
-        Save item
+        {saving ? "Saving…" : "Add item"}
       </button>
     </div>
   );
+}
+
+async function toJpeg(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const max = 1600;
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Couldn't read that photo.");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  if (!blob) throw new Error("Couldn't read that photo.");
+  return blob;
 }
