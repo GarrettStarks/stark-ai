@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClosetManualForm } from "@/components/closet/ClosetManualForm";
-import { FramedPhoto, PhotoCropper } from "@/components/closet/ClosetPhoto";
+import { FramedPhoto, PhotoViewer } from "@/components/closet/ClosetPhoto";
 import { ClosetProductPicker } from "@/components/closet/ClosetProductPicker";
 import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, savePhotoCrop, setClosetStatus, shipmentLink, type ClosetItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
@@ -48,6 +48,7 @@ export function ClosetDetail({ id }: { id: string }) {
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [entering, setEntering] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [cropping, setCropping] = useState(false);
   const [draft, setDraft] = useState<PhotoCrop>({ x: 0, y: 0, width: 1, height: 1 });
   const [cropBusy, setCropBusy] = useState<"save" | "revert" | null>(null);
@@ -63,6 +64,7 @@ export function ClosetDetail({ id }: { id: string }) {
     setMissing(false);
     setError(null);
     setEntering(false);
+    setExpanded(false);
     setCropping(false);
     setCropError(null);
     setCropBusy(null);
@@ -101,6 +103,7 @@ export function ClosetDetail({ id }: { id: string }) {
   }, [id, item?.lookup_status]);
 
   useEffect(() => {
+    setExpanded(false);
     setCropping(false);
     setCropError(null);
   }, [activeId]);
@@ -173,6 +176,12 @@ export function ClosetDetail({ id }: { id: string }) {
     setDraft(member.photo_crop ?? { x: 0, y: 0, width: 1, height: 1 });
     setCropError(null);
     setCropping(true);
+  }
+
+  function closePhoto() {
+    setExpanded(false);
+    setCropping(false);
+    setCropError(null);
   }
 
   function cancelCrop() {
@@ -267,59 +276,36 @@ export function ClosetDetail({ id }: { id: string }) {
       <Link href="/closet" className="self-start text-sm text-gold-ink">
         Closet
       </Link>
-      <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-        {cropping && photos.get(active.id) ? (
-          <PhotoCropper src={photos.get(active.id) as string} crop={draft} onChange={setDraft} />
-        ) : (
+      {photos.get(active.id) ? (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-label="View photo"
+          className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl border border-line bg-white"
+        >
           <FramedPhoto src={photos.get(active.id)} crop={active.photo_crop} />
-        )}
-        {!cropping && photos.get(active.id) ? (
-          <div className="absolute inset-x-3 bottom-3 z-10 flex justify-end gap-2">
-            {active.photo_crop ? (
-              <button
-                type="button"
-                disabled={cropBusy !== null}
-                onClick={() => void revertCrop()}
-                className="h-9 rounded-full border border-line bg-white px-3.5 text-xs font-semibold tracking-[0.14em] text-ink uppercase shadow-sm disabled:opacity-40"
-              >
-                {cropBusy === "revert" ? "Restoring…" : "Original"}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              disabled={cropBusy !== null}
-              onClick={startCrop}
-              className="h-9 rounded-full bg-gold px-3.5 text-xs font-semibold tracking-[0.14em] text-white uppercase shadow-sm disabled:opacity-40"
-            >
-              Crop
-            </button>
-          </div>
-        ) : null}
-      </div>
-      {cropping ? (
-        <>
-          <p className="text-sm text-ink/55">Drag the frame. Corners resize it.</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={cropBusy !== null}
-              onClick={cancelCrop}
-              className="h-12 flex-1 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={cropBusy !== null}
-              onClick={() => void saveCrop()}
-              className="h-12 flex-1 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
-            >
-              {cropBusy === "save" ? "Saving…" : "Done"}
-            </button>
-          </div>
-        </>
+        </button>
+      ) : (
+        <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+          <FramedPhoto src={undefined} />
+        </div>
+      )}
+      {expanded && photos.get(active.id) ? (
+        <PhotoViewer
+          src={photos.get(active.id) as string}
+          crop={active.photo_crop}
+          draft={draft}
+          cropping={cropping}
+          busy={cropBusy}
+          error={cropError}
+          onClose={closePhoto}
+          onCrop={startCrop}
+          onCancel={cancelCrop}
+          onChange={setDraft}
+          onSave={() => void saveCrop()}
+          onRevert={() => void revertCrop()}
+        />
       ) : null}
-      {cropError ? <p className="text-sm text-alert">{cropError}</p> : null}
       {others.length > 0 ? (
         <ul className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {others.map((member) => (

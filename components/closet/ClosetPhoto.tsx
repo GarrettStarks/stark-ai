@@ -219,3 +219,135 @@ function resized(origin: PhotoCrop, handle: Handle, point: Point): PhotoCrop {
   if (handle === "sw" || handle === "se") bottom = Math.max(Math.min(point.y, 1), top + MIN);
   return clampCrop({ x: left, y: top, width: right - left, height: bottom - top });
 }
+
+export function PhotoViewer({
+  src,
+  crop,
+  draft,
+  cropping,
+  busy,
+  error,
+  onClose,
+  onCrop,
+  onCancel,
+  onChange,
+  onSave,
+  onRevert,
+}: {
+  src: string;
+  crop: PhotoCrop | null;
+  draft: PhotoCrop;
+  cropping: boolean;
+  busy: "save" | "revert" | null;
+  error: string | null;
+  onClose: () => void;
+  onCrop: () => void;
+  onCancel: () => void;
+  onChange: (crop: PhotoCrop) => void;
+  onSave: () => void;
+  onRevert: () => void;
+}) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") closeRef.current();
+    }
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-white" role="dialog" aria-modal="true" aria-label="Photo">
+      <div className="flex items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="flex h-11 w-11 items-center justify-center rounded-full border border-line text-ink"
+        >
+          <CloseIcon />
+        </button>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0">
+          {cropping ? <PhotoCropper src={src} crop={draft} onChange={onChange} /> : <FramedPhoto src={src} crop={crop} />}
+        </div>
+        {cropping ? null : (
+          <div className="absolute right-4 bottom-4 z-10 flex items-center gap-2">
+            {crop ? (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={onRevert}
+                className="h-11 rounded-full border border-line bg-white px-4 text-xs font-semibold tracking-[0.14em] text-ink uppercase shadow-sm disabled:opacity-40"
+              >
+                {busy === "revert" ? "Restoring…" : "Original"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={onCrop}
+              aria-label="Crop"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-ink shadow-sm disabled:opacity-40"
+            >
+              <CropIcon />
+            </button>
+          </div>
+        )}
+      </div>
+      {cropping ? (
+        <div className="flex flex-col gap-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <p className="text-sm text-ink/55">Drag the frame. Corners resize it.</p>
+          {error ? <p className="text-sm text-alert">{error}</p> : null}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={onCancel}
+              className="h-12 flex-1 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={onSave}
+              className="h-12 flex-1 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+            >
+              {busy === "save" ? "Saving…" : "Done"}
+            </button>
+          </div>
+        </div>
+      ) : error ? (
+        <p className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-alert">{error}</p>
+      ) : (
+        <div className="pb-[max(0.75rem,env(safe-area-inset-bottom))]" />
+      )}
+    </div>
+  );
+}
+
+function CropIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M6 2.5v13a2.5 2.5 0 0 0 2.5 2.5H22" strokeLinecap="round" />
+      <path d="M2 6.5h13a2.5 2.5 0 0 1 2.5 2.5V22" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+    </svg>
+  );
+}
