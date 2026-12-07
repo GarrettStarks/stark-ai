@@ -15,6 +15,13 @@
   --font-sans: var(--font-inter), sans-serif;
 }
 
+:root {
+  --dock-pad-top: 0.25rem;
+  --dock-pad-bottom: 0.3rem;
+  --dock-row: 3rem;
+  --dock-height: calc(var(--dock-pad-top) + var(--dock-row) + var(--dock-pad-bottom) + 1px);
+}
+
 html,
 body {
   background: #ffffff;
@@ -30,21 +37,66 @@ body {
   box-sizing: border-box;
   min-height: 100%;
   min-height: 100dvh;
-  padding-top: env(safe-area-inset-top, 0px);
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
 }
 
+.dock-list {
+  padding-top: var(--dock-pad-top);
+  padding-bottom: var(--dock-pad-bottom);
+}
+
+.board-pad {
+  padding-bottom: calc(var(--dock-height) + 0.5rem);
+}
+
+.dock-above {
+  bottom: var(--dock-height);
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  :root {
+    --dock-pad-bottom: max(0.3rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  body {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+
 .app-screen {
   min-height: 100dvh;
-  min-height: calc(100dvh - env(safe-area-inset-top, 0px));
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .app-screen {
+    min-height: calc(100dvh - env(safe-area-inset-top, 0px));
+  }
 }
 
 @media (min-width: 64rem) {
   .dock-pane {
     position: sticky;
-    top: env(safe-area-inset-top, 0px);
+    top: 0;
     height: 100dvh;
+  }
+
+  .dock-list {
+    padding: 1.5rem 0.75rem;
+  }
+
+  .board-pad {
+    padding-bottom: 0;
+  }
+
+  .dock-above {
+    bottom: 0;
+  }
+}
+
+@media (display-mode: standalone) and (min-width: 64rem), (display-mode: fullscreen) and (min-width: 64rem) {
+  .dock-pane {
+    top: env(safe-area-inset-top, 0px);
     height: calc(100dvh - env(safe-area-inset-top, 0px));
   }
 }

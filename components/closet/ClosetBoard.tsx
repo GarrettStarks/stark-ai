@@ -485,7 +485,7 @@ export function ClosetBoard() {
       )}
       {sheetItem ? <ActionSheet name={sheetItem.name} onClose={() => setSheetItem(null)} onBundle={startBundle} /> : null}
       {choosing ? (
-        <div className="fixed inset-x-0 z-50 border-t border-line bg-white px-4 py-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-[12.5rem]">
+        <div className="dock-above fixed inset-x-0 z-50 border-t border-line bg-white px-4 py-3 lg:left-[12.5rem]">
           {bundleError ? <p className="mx-auto mb-2 max-w-5xl text-sm text-alert">{bundleError}</p> : null}
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <button type="button" onClick={cancelBundle} className="text-sm text-gold-ink">

@@ -10,7 +10,7 @@ export function AppShell({ children, mode = "board" }: { children: ReactNode; mo
   return (
     <div className="app-screen lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)]">
       <ModuleDock />
-      <div className="pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:pb-0">{children}</div>
+      <div className="board-pad">{children}</div>
     </div>
   );
 }

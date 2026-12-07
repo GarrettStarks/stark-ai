@@ -36,7 +36,7 @@ export function ModuleDock() {
       aria-label="Sections"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur-md lg:static lg:border-r lg:border-t-0 lg:bg-white lg:backdrop-blur-none"
     >
-      <ul className="dock-pane flex gap-1 overflow-x-auto px-2 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:flex lg:flex-col lg:justify-start lg:gap-1 lg:overflow-visible lg:px-3 lg:py-6">
+      <ul className="dock-pane dock-list flex gap-1 overflow-x-auto px-2 lg:flex lg:flex-col lg:justify-start lg:gap-1 lg:overflow-visible">
         <li className="mb-4 hidden px-2 font-display text-xl tracking-[0.08em] text-ink lg:block">STARK</li>
         {items.map((item) => (
           <li key={item.href} className="shrink-0 lg:shrink">
