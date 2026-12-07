@@ -236,7 +236,7 @@ export function ClosetDetail({ id }: { id: string }) {
       ) : null}
       {item.lookup_status === "not_found" && !entering ? (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-ink/70">Couldn't find this product online.</p>
+          <p className="text-sm text-ink/70">Could not find this product online.</p>
           <button
             type="button"
             onClick={() => setEntering(true)}
