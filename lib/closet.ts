@@ -177,6 +177,75 @@ export function shipmentLink(notes: string | null): { carrier: string; number: s
   return null;
 }
 
+const TEXT_FIELDS = [
+  "name",
+  "brand",
+  "category",
+  "subcategory",
+  "color",
+  "material",
+  "hardware_color",
+  "size_label",
+  "size_brand",
+  "style_id",
+  "retailer",
+  "order_number",
+  "purchase_date",
+  "purchased_by",
+  "occasion",
+  "return_by",
+  "warranty_info",
+  "storage_location",
+  "last_worn_date",
+  "care_notes",
+  "notes",
+] as const;
+
+const DATE_FIELDS = new Set<ClosetField>(["purchase_date", "return_by", "last_worn_date"]);
+
+export type ClosetField = (typeof TEXT_FIELDS)[number] | "price_paid" | "retail_value" | "wear_count" | "tags";
+
+export function closetFieldValue(key: ClosetField, value: string): string | number | string[] | null {
+  const trimmed = value.trim();
+  if (key === "name") {
+    if (!trimmed) throw new Error("The name can't be empty.");
+    return trimmed;
+  }
+  if (key === "tags") {
+    return trimmed
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+  }
+  if (key === "wear_count") {
+    if (!trimmed) return 0;
+    const number = Number(trimmed);
+    if (!Number.isInteger(number) || number < 0) throw new Error("Enter a whole number.");
+    return number;
+  }
+  if (key === "price_paid" || key === "retail_value") {
+    const cleaned = trimmed.replace(/[^0-9.]/g, "");
+    if (!cleaned) return null;
+    const number = Number(cleaned);
+    if (!Number.isFinite(number)) throw new Error("Enter a number.");
+    return number;
+  }
+  if (DATE_FIELDS.has(key)) {
+    if (!trimmed) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error("Use a date like 2026-12-06.");
+    return trimmed;
+  }
+  return trimmed || null;
+}
+
+export async function saveClosetField(id: string, key: ClosetField, value: string): Promise<void> {
+  const stored = closetFieldValue(key, value);
+  const supabase = client();
+  const updated = await supabase.from("closet_items").update({ [key]: stored }).eq("id", id).select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that item.");
+}
+
 export async function savePhotoCrop(id: string, crop: PhotoCrop | null): Promise<void> {
   const supabase = client();
   const { error } = await supabase.from("closet_items").update({ photo_crop: crop }).eq("id", id);

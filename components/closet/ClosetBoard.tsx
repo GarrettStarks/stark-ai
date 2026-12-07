@@ -360,12 +360,19 @@ export function ClosetBoard() {
     return [item.belongs_to, item.category, brandName, setCount].filter(Boolean).join(" · ");
   }
 
-  function ItemCaption({ item, brandName }: { item: ClosetItem; brandName?: string | null }) {
+  function ItemCaption({ item, brandName, hiddenFirst = false }: { item: ClosetItem; brandName?: string | null; hiddenFirst?: boolean }) {
     const text = caption(item, brandName);
+    const hidden = item.gift_hidden ? <span className="text-alert">Hidden</span> : null;
     return (
       <p className="truncate text-xs text-ink/50">
+        {hiddenFirst && hidden ? (
+          <>
+            {hidden}
+            {text ? " · " : null}
+          </>
+        ) : null}
         {text}
-        {item.gift_hidden ? <span className="text-alert">{text ? " · Hidden" : "Hidden"}</span> : null}
+        {!hiddenFirst && hidden ? <span className="text-alert">{text ? " · Hidden" : "Hidden"}</span> : null}
       </p>
     );
   }
@@ -513,7 +520,7 @@ export function ClosetBoard() {
                   <FramedPhoto src={photos.get(item.id)} crop={item.photo_crop} />
                 </div>
                 <p className="mt-2 truncate text-sm text-ink">{item.name}</p>
-                <ItemCaption item={item} />
+                <ItemCaption item={item} hiddenFirst={screen === "orders"} />
               </>
             );
             return (
@@ -534,7 +541,7 @@ export function ClosetBoard() {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm text-ink">{item.name}</p>
-                  <ItemCaption item={item} brandName={item.brand} />
+                  <ItemCaption item={item} brandName={item.brand} hiddenFirst={screen === "orders"} />
                 </div>
               </Link>
             </li>

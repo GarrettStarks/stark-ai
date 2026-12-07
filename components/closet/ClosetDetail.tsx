@@ -1,16 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ClosetManualForm } from "@/components/closet/ClosetManualForm";
 import { FramedPhoto, PhotoViewer } from "@/components/closet/ClosetPhoto";
 import { ClosetProductPicker } from "@/components/closet/ClosetProductPicker";
-import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, savePhotoCrop, setClosetStatus, shipmentLink, type ClosetItem } from "@/lib/closet";
+import { closetFieldValue, detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, saveClosetField, savePhotoCrop, setClosetStatus, shipmentLink, type ClosetField, type ClosetItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 import { cropToStore, type PhotoCrop } from "@/lib/photo-crop";
 
-const FIELDS: { key: keyof ClosetItem; label: string }[] = [
+const FIELDS: { key: ClosetField; label: string }[] = [
   { key: "brand", label: "Brand" },
   { key: "category", label: "Category" },
   { key: "subcategory", label: "Type" },
@@ -31,6 +31,10 @@ const FIELDS: { key: keyof ClosetItem; label: string }[] = [
   { key: "last_worn_date", label: "Last worn" },
   { key: "care_notes", label: "Care" },
   { key: "notes", label: "Notes" },
+  { key: "price_paid", label: "Cost" },
+  { key: "retail_value", label: "Est Value" },
+  { key: "wear_count", label: "Wears" },
+  { key: "tags", label: "Tags" },
 ];
 
 export function ClosetDetail({ id }: { id: string }) {
@@ -220,6 +224,12 @@ export function ClosetDetail({ id }: { id: string }) {
     }
   }
 
+  async function saveField(key: ClosetField, value: string) {
+    const stored = closetFieldValue(key, value);
+    await saveClosetField(id, key, value);
+    setItem((current) => (current ? { ...current, [key]: stored } : current));
+  }
+
   async function removePiece(childId: string) {
     setRemovingId(childId);
     setPieceError(null);
@@ -247,14 +257,10 @@ export function ClosetDetail({ id }: { id: string }) {
   if (!item) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
 
   const rows = FIELDS.flatMap((field) => {
-    const value = item[field.key];
-    if (typeof value !== "string" || !value) return [];
-    return [{ label: field.label, value }];
+    const value = fieldText(item, field.key);
+    if (!value) return [];
+    return [{ ...field, value }];
   });
-  if (item.price_paid != null) rows.push({ label: "Cost", value: money(item.price_paid, item.currency) });
-  if (item.retail_value != null) rows.push({ label: "Est Value", value: money(item.retail_value, item.currency) });
-  if (item.wear_count > 0) rows.push({ label: "Wears", value: String(item.wear_count) });
-  if (item.tags.length > 0) rows.push({ label: "Tags", value: item.tags.join(", ") });
   const waiting = item.name === "New item" && !item.category;
   const family = [item, ...pieces];
   const active = family.find((member) => member.id === activeId) ?? item;
@@ -330,7 +336,13 @@ export function ClosetDetail({ id }: { id: string }) {
         </ul>
       ) : null}
       <div>
-        <h1 className="font-display text-3xl text-ink">{item.name}</h1>
+        <HoldValue
+          label="Name"
+          value={item.name}
+          heading
+          className="w-full text-left font-display text-3xl text-ink"
+          onSave={(value) => saveField("name", value)}
+        />
         <p className="mt-1 text-sm text-ink/55">
           {item.belongs_to} · {lookup ?? item.status}
           {item.gift_hidden ? <span className="text-alert"> · Hidden</span> : null}
@@ -478,14 +490,159 @@ export function ClosetDetail({ id }: { id: string }) {
       {rows.length > 0 ? (
         <dl className="divide-y divide-line border-y border-line">
           {rows.map((row) => (
-            <div key={row.label} className="flex items-baseline justify-between gap-4 py-3">
+            <div key={row.key} className="flex items-baseline justify-between gap-4 py-3">
               <dt className="text-xs uppercase tracking-[0.14em] text-ink/45">{row.label}</dt>
-              <dd className="text-right text-sm text-ink">{row.value}</dd>
+              <dd className="min-w-0 flex-1">
+                <HoldValue label={row.label} value={row.value} className="w-full text-right text-sm text-ink" onSave={(value) => saveField(row.key, value)} />
+              </dd>
             </div>
           ))}
         </dl>
       ) : null}
     </div>
+  );
+}
+
+function fieldText(item: ClosetItem, key: ClosetField): string | null {
+  if (key === "price_paid" || key === "retail_value") {
+    const amount = item[key];
+    return amount == null ? null : money(amount, item.currency);
+  }
+  if (key === "wear_count") return item.wear_count > 0 ? String(item.wear_count) : null;
+  if (key === "tags") return item.tags.length > 0 ? item.tags.join(", ") : null;
+  const value = item[key];
+  return typeof value === "string" && value ? value : null;
+}
+
+function HoldValue({
+  label,
+  value,
+  className,
+  heading,
+  onSave,
+}: {
+  label: string;
+  value: string;
+  className: string;
+  heading?: boolean;
+  onSave: (value: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const skip = useRef(false);
+  const stop = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => stop.current?.();
+  }, []);
+
+  function press(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    stop.current?.();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let armed = false;
+    const timer = window.setTimeout(() => {
+      armed = true;
+    }, 500);
+    function move(next: PointerEvent) {
+      if (next.pointerId !== event.pointerId) return;
+      if (Math.hypot(next.clientX - startX, next.clientY - startY) > 10) finish(false);
+    }
+    function up(next: PointerEvent) {
+      if (next.pointerId !== event.pointerId) return;
+      finish(armed);
+    }
+    function finish(open: boolean) {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (stop.current === cancel) stop.current = null;
+      if (!open) return;
+      setDraft(value);
+      setError(null);
+      setEditing(true);
+    }
+    function cancel() {
+      finish(false);
+    }
+    stop.current = cancel;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  async function commit() {
+    if (skip.current) {
+      skip.current = false;
+      return;
+    }
+    if (draft === value) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(draft);
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't update that item.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    const button = (
+      <button
+        type="button"
+        onPointerDown={press}
+        onContextMenu={(event) => event.preventDefault()}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setDraft(value);
+          setError(null);
+          setEditing(true);
+        }}
+        aria-label={`Edit ${label}`}
+        className={cn(className, "cursor-text touch-manipulation whitespace-normal select-none [-webkit-touch-callout:none]")}
+      >
+        {value}
+      </button>
+    );
+    return heading ? <h1>{button}</h1> : button;
+  }
+
+  return (
+    <span className="block">
+      <input
+        autoFocus
+        aria-label={label}
+        value={draft}
+        disabled={saving}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            skip.current = true;
+            setEditing(false);
+            setError(null);
+          }
+        }}
+        className={cn(className, "border-b border-gold bg-transparent outline-none")}
+      />
+      {error ? <span className="mt-1 block text-xs text-alert">{error}</span> : null}
+    </span>
   );
 }
 
