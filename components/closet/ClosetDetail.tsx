@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ClosetManualForm } from "@/components/closet/ClosetManualForm";
+import { ClosetReturn } from "@/components/closet/ClosetReturn";
 import { FramedPhoto, PhotoViewer } from "@/components/closet/ClosetPhoto";
 import { ClosetProductPicker } from "@/components/closet/ClosetProductPicker";
 import { closetFieldValue, detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, saveClosetField, savePhotoCrop, setClosetStatus, shipmentLink, type ClosetField, type ClosetItem } from "@/lib/closet";
@@ -256,13 +257,15 @@ export function ClosetDetail({ id }: { id: string }) {
   }
   if (!item) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
 
+  const family = [item, ...pieces];
+  const returning = family.some((member) => member.status === "returned");
   const rows = FIELDS.flatMap((field) => {
+    if (returning && field.key === "return_by") return [];
     const value = fieldText(item, field.key);
     if (!value) return [];
     return [{ ...field, value }];
   });
   const waiting = item.name === "New item" && !item.category;
-  const family = [item, ...pieces];
   const active = family.find((member) => member.id === activeId) ?? item;
   const others = family.filter((member) => member.id !== active.id);
   const colors = [...new Set(family.map((member) => member.color).filter((color): color is string => Boolean(color)))];
@@ -341,13 +344,16 @@ export function ClosetDetail({ id }: { id: string }) {
         </ul>
       ) : null}
       <div>
-        <HoldValue
-          label="Name"
-          value={item.name}
-          heading
-          className="w-full text-left font-display text-3xl text-ink"
-          onSave={(value) => saveField("name", value)}
-        />
+        <div className="flex items-baseline gap-3">
+          <HoldValue
+            label="Name"
+            value={item.name}
+            heading
+            className="min-w-0 flex-1 text-left font-display text-3xl text-ink"
+            onSave={(value) => saveField("name", value)}
+          />
+          {item.quantity > 1 ? <span className="shrink-0 text-lg text-ink/55">× {item.quantity}</span> : null}
+        </div>
         <p className="mt-1 text-sm text-ink/55">
           {item.belongs_to} · {lookup ?? item.status}
           {item.gift_hidden ? <span className="text-alert"> · Hidden</span> : null}
@@ -429,7 +435,10 @@ export function ClosetDetail({ id }: { id: string }) {
         </a>
       ) : null}
       {decisionError ? <p className="text-sm text-alert">{decisionError}</p> : null}
-      {addedFromPhoto && !arriving && !entering ? (
+      {returning ? (
+        <ClosetReturn item={item} onChange={(patch) => setItem((current) => (current ? { ...current, ...patch } : current))} />
+      ) : null}
+      {addedFromPhoto && !arriving && !entering && !returning ? (
         <ClosetProductPicker id={item.id} seed={item.brand ?? ""} onSaved={() => void refreshItem()} />
       ) : null}
       {pieces.length > 0 && colors.length > 0 ? <p className="text-sm text-ink/70">{colors.join(", ")}</p> : null}
@@ -467,7 +476,10 @@ export function ClosetDetail({ id }: { id: string }) {
                       <FramedPhoto src={photos.get(piece.id)} crop={piece.photo_crop} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-ink">{piece.name}</p>
+                      <p className="truncate text-sm text-ink">
+                        {piece.name}
+                        {piece.quantity > 1 ? <span className="text-ink/45"> × {piece.quantity}</span> : null}
+                      </p>
                       <p className="truncate text-xs text-ink/50">
                         {[piece.color, piece.subcategory ?? piece.category].filter(Boolean).join(" · ")}
                       </p>
@@ -492,18 +504,28 @@ export function ClosetDetail({ id }: { id: string }) {
           Product page
         </a>
       ) : null}
-      {rows.length > 0 ? (
-        <dl className="divide-y divide-line border-y border-line">
-          {rows.map((row) => (
-            <div key={row.key} className="flex items-baseline justify-between gap-4 py-3">
-              <dt className="text-xs uppercase tracking-[0.14em] text-ink/45">{row.label}</dt>
-              <dd className="min-w-0 flex-1">
-                <HoldValue label={row.label} value={row.value} className="w-full text-right text-sm text-ink" onSave={(value) => saveField(row.key, value)} />
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <dl className="divide-y divide-line border-y border-line">
+        {rows.map((row) => (
+          <div key={row.key} className="flex items-baseline justify-between gap-4 py-3">
+            <dt className="text-xs uppercase tracking-[0.14em] text-ink/45">{row.label}</dt>
+            <dd className="min-w-0 flex-1">
+              <HoldValue label={row.label} value={row.value} className="w-full text-right text-sm text-ink" onSave={(value) => saveField(row.key, value)} />
+            </dd>
+          </div>
+        ))}
+        <div className="flex items-baseline justify-between gap-4 py-3">
+          <dt className="text-xs uppercase tracking-[0.14em] text-ink/45">Quantity</dt>
+          <dd className="min-w-0 flex-1">
+            <HoldValue
+              label="Quantity"
+              value={String(item.quantity)}
+              inputMode="numeric"
+              className="min-h-6 w-full text-right text-sm text-ink"
+              onSave={(value) => saveField("quantity", value)}
+            />
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }
@@ -522,12 +544,14 @@ function fieldText(item: ClosetItem, key: ClosetField): string | null {
 function HoldValue({
   label,
   value,
+  inputMode,
   className,
   heading,
   onSave,
 }: {
   label: string;
   value: string;
+  inputMode?: "numeric" | "decimal";
   className: string;
   heading?: boolean;
   onSave: (value: string) => Promise<void>;
@@ -620,7 +644,7 @@ function HoldValue({
         {value}
       </button>
     );
-    return heading ? <h1>{button}</h1> : button;
+    return heading ? <h1 className="min-w-0 flex-1">{button}</h1> : button;
   }
 
   return (
@@ -629,6 +653,7 @@ function HoldValue({
         autoFocus
         aria-label={label}
         value={draft}
+        inputMode={inputMode}
         disabled={saving}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => void commit()}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { saveClosetDetails, type ClosetDetails } from "@/lib/closet";
 
-const INPUTS: { key: keyof ClosetDetails; label: string; kind?: "date" | "decimal" | "tags" }[] = [
+const INPUTS: { key: keyof ClosetDetails; label: string; kind?: "date" | "decimal" | "number" | "tags" }[] = [
   { key: "name", label: "Name" },
   { key: "brand", label: "Brand" },
   { key: "category", label: "Category" },
@@ -16,6 +16,7 @@ const INPUTS: { key: keyof ClosetDetails; label: string; kind?: "date" | "decima
   { key: "order_number", label: "Order number" },
   { key: "purchase_date", label: "Purchased", kind: "date" },
   { key: "return_by", label: "Return by", kind: "date" },
+  { key: "quantity", label: "Quantity", kind: "number" },
   { key: "price_paid", label: "Cost", kind: "decimal" },
   { key: "retail_value", label: "Est value", kind: "decimal" },
   { key: "product_url", label: "Product link" },
@@ -37,6 +38,7 @@ const EMPTY: ClosetDetails = {
   order_number: "",
   purchase_date: "",
   return_by: "",
+  quantity: "1",
   price_paid: "",
   retail_value: "",
   product_url: "",
@@ -77,7 +79,7 @@ export function ClosetManualForm({ id, onSaved }: { id: string; onSaved: () => v
           <input
             value={details[field.key]}
             type={field.kind === "date" ? "date" : "text"}
-            inputMode={field.kind === "decimal" ? "decimal" : undefined}
+            inputMode={field.kind === "decimal" ? "decimal" : field.kind === "number" ? "numeric" : undefined}
             placeholder={field.kind === "tags" ? "Winter, Cozy" : undefined}
             onChange={(event) => setDetails((current) => ({ ...current, [field.key]: event.target.value }))}
             className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"

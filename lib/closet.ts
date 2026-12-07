@@ -2,6 +2,7 @@ import { readPhotoCrop, type PhotoCrop } from "@/lib/photo-crop";
 import { getSupabase } from "@/lib/supabase/browser";
 
 export const CLOSET_BUCKET = "closet-photos";
+export const RETURN_BUCKET = "closet-return-files";
 export const WEARERS = ["Garrett", "Crystal"] as const;
 export type Wearer = (typeof WEARERS)[number];
 
@@ -32,6 +33,9 @@ export type ClosetItem = {
   purchased_by: string | null;
   occasion: string | null;
   return_by: string | null;
+  return_location_id: string | null;
+  return_location_name: string | null;
+  return_notes: string | null;
   warranty_info: string | null;
   tags: string[];
   status: string;
@@ -39,6 +43,7 @@ export type ClosetItem = {
   storage_location: string | null;
   last_worn_date: string | null;
   wear_count: number;
+  quantity: number;
   notes: string | null;
   bundle_parent_id: string | null;
   lookup_status: string | null;
@@ -49,7 +54,9 @@ export type ClosetItem = {
 };
 
 const COLUMNS =
-  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, photo_crop, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, photo_crop, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, return_location_id, return_notes, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, quantity, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
+
+const ITEM_SELECT = `${COLUMNS}, return_location:closet_dropoff_locations(name)`;
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -59,6 +66,19 @@ function num(value: unknown): number | null {
   if (value == null || value === "") return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function embeddedName(value: unknown): string | null {
+  if (Array.isArray(value)) return embeddedName(value[0]);
+  if (!value || typeof value !== "object") return null;
+  const name = (value as { name?: unknown }).name;
+  return typeof name === "string" && name.length > 0 ? name : null;
+}
+
+function quantityOf(value: unknown): number {
+  const number = num(value);
+  if (number == null || !Number.isInteger(number) || number < 1) return 1;
+  return number;
 }
 
 function asItem(row: Record<string, unknown>): ClosetItem {
@@ -89,6 +109,9 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     purchased_by: text(row.purchased_by),
     occasion: text(row.occasion),
     return_by: text(row.return_by),
+    return_location_id: text(row.return_location_id),
+    return_location_name: embeddedName(row.return_location),
+    return_notes: text(row.return_notes),
     warranty_info: text(row.warranty_info),
     tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [],
     status: String(row.status ?? "owned"),
@@ -96,6 +119,7 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     storage_location: text(row.storage_location),
     last_worn_date: text(row.last_worn_date),
     wear_count: num(row.wear_count) ?? 0,
+    quantity: quantityOf(row.quantity),
     notes: text(row.notes),
     bundle_parent_id: text(row.bundle_parent_id),
     lookup_status: text(row.lookup_status),
@@ -122,14 +146,14 @@ function objectPath(value: string) {
 
 export async function listClosetItems(): Promise<ClosetItem[]> {
   const supabase = client();
-  const { data, error } = await supabase.from("closet_items").select(COLUMNS).order("created_at", { ascending: false });
+  const { data, error } = await supabase.from("closet_items").select(ITEM_SELECT).order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => asItem(row as Record<string, unknown>));
 }
 
 export async function getClosetItem(id: string): Promise<ClosetItem | null> {
   const supabase = client();
-  const { data, error } = await supabase.from("closet_items").select(COLUMNS).eq("id", id).maybeSingle();
+  const { data, error } = await supabase.from("closet_items").select(ITEM_SELECT).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? asItem(data as Record<string, unknown>) : null;
 }
@@ -138,7 +162,7 @@ export async function listBundlePieces(parentId: string): Promise<ClosetItem[]> 
   const supabase = client();
   const { data, error } = await supabase
     .from("closet_items")
-    .select(COLUMNS)
+    .select(ITEM_SELECT)
     .eq("bundle_parent_id", parentId)
     .order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
@@ -194,6 +218,7 @@ const TEXT_FIELDS = [
   "purchased_by",
   "occasion",
   "return_by",
+  "return_notes",
   "warranty_info",
   "storage_location",
   "last_worn_date",
@@ -203,7 +228,7 @@ const TEXT_FIELDS = [
 
 const DATE_FIELDS = new Set<ClosetField>(["purchase_date", "return_by", "last_worn_date"]);
 
-export type ClosetField = (typeof TEXT_FIELDS)[number] | "price_paid" | "retail_value" | "wear_count" | "tags";
+export type ClosetField = (typeof TEXT_FIELDS)[number] | "price_paid" | "retail_value" | "wear_count" | "quantity" | "tags";
 
 export function closetFieldValue(key: ClosetField, value: string): string | number | string[] | null {
   const trimmed = value.trim();
@@ -223,6 +248,12 @@ export function closetFieldValue(key: ClosetField, value: string): string | numb
     if (!Number.isInteger(number) || number < 0) throw new Error("Enter a whole number.");
     return number;
   }
+  if (key === "quantity") {
+    if (!trimmed) return 1;
+    const number = Number(trimmed);
+    if (!Number.isInteger(number) || number < 1) throw new Error("Enter a quantity of at least 1.");
+    return number;
+  }
   if (key === "price_paid" || key === "retail_value") {
     const cleaned = trimmed.replace(/[^0-9.]/g, "");
     if (!cleaned) return null;
@@ -230,6 +261,7 @@ export function closetFieldValue(key: ClosetField, value: string): string | numb
     if (!Number.isFinite(number)) throw new Error("Enter a number.");
     return number;
   }
+  if (key === "return_notes" && trimmed.length > 2000) throw new Error("Keep the note under 2,000 characters.");
   if (DATE_FIELDS.has(key)) {
     if (!trimmed) return null;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error("Use a date like 2026-12-06.");
@@ -320,6 +352,7 @@ export type ClosetDetails = {
   occasion: string;
   notes: string;
   tags: string;
+  quantity: string;
 };
 
 function blank(value: string): string | null {
@@ -357,6 +390,7 @@ export async function saveClosetDetails(id: string, details: ClosetDetails): Pro
       product_url: blank(details.product_url),
       occasion: blank(details.occasion),
       notes: blank(details.notes),
+      quantity: closetFieldValue("quantity", details.quantity),
       tags: details.tags
         .split(",")
         .map((tag) => tag.trim())
@@ -366,4 +400,141 @@ export async function saveClosetDetails(id: string, details: ClosetDetails): Pro
     })
     .eq("id", id);
   if (error) throw new Error(error.message);
+}
+
+export function closetDateLabel(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export function closetDatePast(value: string | null): boolean {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return value < today;
+}
+
+export type DropoffLocation = { id: string; name: string };
+
+export async function listDropoffLocations(): Promise<DropoffLocation[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_dropoff_locations").select("id, name").order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({ id: String(row.id), name: String(row.name) }));
+}
+
+export async function addDropoffLocation(name: string): Promise<DropoffLocation> {
+  const trimmed = name.trim().replace(/\s+/g, " ");
+  if (!trimmed) throw new Error("Enter a location.");
+  if (trimmed.length > 80) throw new Error("Use a shorter location name.");
+  const supabase = client();
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) throw new Error("Sign in required.");
+  const inserted = await supabase
+    .from("closet_dropoff_locations")
+    .insert({ name: trimmed, created_by: userData.user.id })
+    .select("id, name")
+    .single();
+  if (!inserted.error && inserted.data) return { id: String(inserted.data.id), name: String(inserted.data.name) };
+  if (inserted.error?.code !== "23505") throw new Error(inserted.error?.message ?? "Couldn't add that location.");
+  const listed = await listDropoffLocations();
+  const found = listed.find((location) => location.name.toLowerCase() === trimmed.toLowerCase());
+  if (!found) throw new Error("Couldn't add that location.");
+  return found;
+}
+
+export async function saveReturnLocation(id: string, locationId: string | null): Promise<void> {
+  const supabase = client();
+  const updated = await supabase.from("closet_items").update({ return_location_id: locationId }).eq("id", id).select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that item.");
+}
+
+const RETURN_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
+
+export type ClosetReturnFile = {
+  id: string;
+  item_id: string;
+  storage_path: string;
+  file_name: string;
+  content_type: string;
+  byte_size: number;
+  created_at: string;
+  url: string | null;
+};
+
+const FILE_COLUMNS = "id, item_id, storage_path, file_name, content_type, byte_size, created_at";
+
+function asReturnFile(row: Record<string, unknown>, url: string | null): ClosetReturnFile {
+  return {
+    id: String(row.id),
+    item_id: String(row.item_id),
+    storage_path: String(row.storage_path),
+    file_name: String(row.file_name),
+    content_type: String(row.content_type),
+    byte_size: num(row.byte_size) ?? 0,
+    created_at: String(row.created_at ?? ""),
+    url,
+  };
+}
+
+function fileLabel(name: string, type: string) {
+  const base = name.split(/[/\\]/).pop()?.trim();
+  const fallback = type === "application/pdf" ? "File" : "Photo";
+  return (base || fallback).slice(0, 180);
+}
+
+export async function listReturnFiles(itemId: string): Promise<ClosetReturnFile[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_return_files").select(FILE_COLUMNS).eq("item_id", itemId).order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  const rows = data ?? [];
+  if (rows.length === 0) return [];
+  const signed = await supabase.storage.from(RETURN_BUCKET).createSignedUrls(
+    rows.map((row) => String(row.storage_path)),
+    60 * 60,
+  );
+  const byPath = new Map((signed.data ?? []).filter((row) => row.signedUrl).map((row) => [row.path, row.signedUrl as string]));
+  return rows.map((row) => asReturnFile(row as Record<string, unknown>, byPath.get(String(row.storage_path)) ?? null));
+}
+
+export async function addReturnFile(itemId: string, file: File): Promise<ClosetReturnFile> {
+  const type = file.type === "image/jpg" ? "image/jpeg" : file.type;
+  if (!RETURN_TYPES.has(type)) throw new Error("Use a photo or a PDF.");
+  if (file.size <= 0 || file.size > 10_485_760) throw new Error("That file needs to be under 10 MB.");
+  const supabase = client();
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) throw new Error("Sign in required.");
+  const id = crypto.randomUUID();
+  const path = `${itemId}/${id}`;
+  const uploaded = await supabase.storage.from(RETURN_BUCKET).upload(path, file, { contentType: type });
+  if (uploaded.error) throw new Error(uploaded.error.message);
+  const inserted = await supabase
+    .from("closet_return_files")
+    .insert({
+      id,
+      item_id: itemId,
+      storage_path: path,
+      file_name: fileLabel(file.name, type),
+      content_type: type,
+      byte_size: file.size,
+      created_by: userData.user.id,
+    })
+    .select(FILE_COLUMNS)
+    .single();
+  if (inserted.error || !inserted.data) {
+    await supabase.storage.from(RETURN_BUCKET).remove([path]);
+    throw new Error(inserted.error?.message ?? "Couldn't save that file.");
+  }
+  const signed = await supabase.storage.from(RETURN_BUCKET).createSignedUrl(path, 60 * 60);
+  return asReturnFile(inserted.data as Record<string, unknown>, signed.data?.signedUrl ?? null);
+}
+
+export async function removeReturnFile(file: ClosetReturnFile): Promise<void> {
+  const supabase = client();
+  const deleted = await supabase.from("closet_return_files").delete().eq("id", file.id).select("id");
+  if (deleted.error) throw new Error(deleted.error.message);
+  if (!deleted.data?.length) throw new Error("Couldn't remove that file.");
+  await supabase.storage.from(RETURN_BUCKET).remove([file.storage_path]);
 }

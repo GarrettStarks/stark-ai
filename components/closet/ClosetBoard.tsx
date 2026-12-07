@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
-import { attachToBundle, listClosetItems, resolvePhotoMap, setGiftHidden, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
+import { attachToBundle, closetDateLabel, closetDatePast, listClosetItems, resolvePhotoMap, setGiftHidden, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
@@ -43,6 +43,25 @@ function uniqueValues(values: Array<string | null>): string[] {
   );
 }
 
+function ReturnCaption({ item }: { item: ClosetItem }) {
+  const due = closetDateLabel(item.return_by);
+  const late = closetDatePast(item.return_by);
+  const lead = [item.belongs_to, item.return_location_name].filter(Boolean).join(" · ");
+  const hidden = item.gift_hidden;
+  return (
+    <p className="truncate text-xs text-ink/50">
+      {lead}
+      {due ? (
+        <>
+          {lead ? " · " : null}
+          <span className={late ? "text-alert" : undefined}>Return by {due}</span>
+        </>
+      ) : null}
+      {hidden ? <span className="text-alert">{lead || due ? " · Hidden" : "Hidden"}</span> : null}
+    </p>
+  );
+}
+
 function titleCase(value: string) {
   return value.replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
 }
@@ -50,6 +69,28 @@ function titleCase(value: string) {
 function personFromName(name: string): PersonFilter {
   const first = name.trim().split(/\s+/)[0];
   return first === "Crystal" || first === "Garrett" ? first : "all";
+}
+
+const PERSON_KEY = "closet-person";
+
+function storedPerson(userId: string | null): PersonFilter | null {
+  if (!userId) return null;
+  try {
+    const value = window.localStorage.getItem(`${PERSON_KEY}:${userId}`);
+    if (value === "all" || value === "Garrett" || value === "Crystal") return value;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function rememberPerson(userId: string | null, value: PersonFilter) {
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(`${PERSON_KEY}:${userId}`, value);
+  } catch {
+    // The choice still lasts until this page is left.
+  }
 }
 
 function FilterSelect({
@@ -242,8 +283,8 @@ export function ClosetBoard() {
 
   useEffect(() => {
     if (authLoading || person !== null) return;
-    setPerson(personFromName(profile.displayName));
-  }, [authLoading, person, profile.displayName]);
+    setPerson(storedPerson(profile.id) ?? personFromName(profile.displayName));
+  }, [authLoading, person, profile.id, profile.displayName]);
 
   useEffect(() => {
     let cancel = false;
@@ -361,6 +402,18 @@ export function ClosetBoard() {
   }
 
   function ItemCaption({ item, brandName, hiddenFirst = false }: { item: ClosetItem; brandName?: string | null; hiddenFirst?: boolean }) {
+    if (screen === "returns") {
+      const parent = item.bundle_parent_id ? items?.find((row) => row.id === item.bundle_parent_id) : null;
+      return (
+        <ReturnCaption
+          item={{
+            ...item,
+            return_by: parent?.return_by ?? item.return_by,
+            return_location_name: parent?.return_location_name ?? item.return_location_name,
+          }}
+        />
+      );
+    }
     const text = caption(item, brandName);
     const hidden = item.gift_hidden ? <span className="text-alert">Hidden</span> : null;
     return (
@@ -483,7 +536,10 @@ export function ClosetBoard() {
               key={value}
               type="button"
               aria-pressed={person === value}
-              onClick={() => setPerson(value)}
+              onClick={() => {
+                setPerson(value);
+                rememberPerson(profile.id, value);
+              }}
               className={cn(
                 "h-10 rounded-full border px-4 text-sm",
                 person === value ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
@@ -519,7 +575,10 @@ export function ClosetBoard() {
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
                   <FramedPhoto src={photos.get(item.id)} crop={item.photo_crop} />
                 </div>
-                <p className="mt-2 truncate text-sm text-ink">{item.name}</p>
+                <p className="mt-2 truncate text-sm text-ink">
+                  {item.name}
+                  {item.quantity > 1 ? <span className="text-ink/45"> × {item.quantity}</span> : null}
+                </p>
                 <ItemCaption item={item} hiddenFirst={screen === "orders"} />
               </>
             );
@@ -540,7 +599,10 @@ export function ClosetBoard() {
                   <FramedPhoto src={photos.get(item.id)} crop={item.photo_crop} />
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm text-ink">{item.name}</p>
+                  <p className="truncate text-sm text-ink">
+                    {item.name}
+                    {item.quantity > 1 ? <span className="text-ink/45"> × {item.quantity}</span> : null}
+                  </p>
                   <ItemCaption item={item} brandName={item.brand} hiddenFirst={screen === "orders"} />
                 </div>
               </Link>
