@@ -113,7 +113,10 @@ export function WishlistDetail({ id }: { id: string }) {
       ) : null}
       <div>
         <h1 className="font-display text-3xl text-ink">{item.name}</h1>
-        {item.gift_hidden ? <p className="mt-1 text-sm text-alert">Hidden</p> : null}
+        <p className="mt-1 text-sm text-ink/55">
+          {item.belongs_to}
+          {item.gift_hidden ? <span className="text-alert"> · Hidden</span> : null}
+        </p>
       </div>
       {product ? (
         <a href={product} target="_blank" rel="noreferrer" className="text-sm text-gold-ink">

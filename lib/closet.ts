@@ -157,6 +157,7 @@ export type WishlistItem = {
   notes: string | null;
   gift_hidden: boolean;
   gift_hidden_by: string | null;
+  belongs_to: string;
   created_at: string;
 };
 
@@ -171,7 +172,7 @@ export function wishlistLink(value: string | null): string | null {
   }
 }
 
-const WISH_COLUMNS = "id, name, link, image_url, size, price, currency, season, purpose, notes, gift_hidden, gift_hidden_by, created_at";
+const WISH_COLUMNS = "id, name, link, image_url, size, price, currency, season, purpose, notes, gift_hidden, gift_hidden_by, belongs_to, created_at";
 
 function asWishlist(row: Record<string, unknown>): WishlistItem {
   return {
@@ -187,6 +188,7 @@ function asWishlist(row: Record<string, unknown>): WishlistItem {
     notes: text(row.notes),
     gift_hidden: row.gift_hidden === true,
     gift_hidden_by: text(row.gift_hidden_by),
+    belongs_to: text(row.belongs_to) ?? "",
     created_at: String(row.created_at ?? ""),
   };
 }

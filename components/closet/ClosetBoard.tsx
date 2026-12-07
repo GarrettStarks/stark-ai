@@ -259,6 +259,7 @@ function WishlistList({
   items,
   error,
   view,
+  person,
   season,
   purpose,
   onActions,
@@ -266,6 +267,7 @@ function WishlistList({
   items: WishlistItem[] | null;
   error: string | null;
   view: View;
+  person: PersonFilter;
   season: string;
   purpose: string;
   onActions: (item: WishlistItem) => void;
@@ -273,6 +275,7 @@ function WishlistList({
   if (error) return <p className="text-sm text-alert">{error}</p>;
   if (!items) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
   const shown = items.filter((item) => {
+    if (person !== "all" && item.belongs_to !== person) return false;
     if (season !== "all" && item.season !== season) return false;
     if (purpose !== "all" && item.purpose !== purpose) return false;
     return true;
@@ -330,7 +333,7 @@ function WishLink({ item, className, children }: { item: WishlistItem; className
 }
 
 function WishCaption({ item }: { item: WishlistItem }) {
-  const text = [item.size, item.season ? titleCase(item.season) : null, item.purpose ? titleCase(item.purpose) : null]
+  const text = [item.belongs_to, item.size, item.season ? titleCase(item.season) : null, item.purpose ? titleCase(item.purpose) : null]
     .filter(Boolean)
     .join(" · ");
   const hidden = item.gift_hidden ? <span className="text-alert">Hidden</span> : null;
@@ -689,28 +692,26 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           )}
         </div>
       )}
-      <div className={cn("flex flex-wrap items-center justify-between gap-3", screen === "wishlist" && "justify-end")}>
-        {screen === "wishlist" ? null : (
-          <div className="flex gap-2">
-            {(["all", ...WEARERS] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={person === value}
-                onClick={() => {
-                  setPerson(value);
-                  rememberPerson(profile.id, value);
-                }}
-                className={cn(
-                  "h-10 rounded-full border px-4 text-sm",
-                  person === value ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
-                )}
-              >
-                {value === "all" ? "All" : value}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2">
+          {(["all", ...WEARERS] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={person === value}
+              onClick={() => {
+                setPerson(value);
+                rememberPerson(profile.id, value);
+              }}
+              className={cn(
+                "h-10 rounded-full border px-4 text-sm",
+                person === value ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
+              )}
+            >
+              {value === "all" ? "All" : value}
+            </button>
+          ))}
+        </div>
         {choosing ? null : <LayoutToggle view={view} onChange={setView} />}
       </div>
       {screen === "wishlist" ? (
@@ -731,6 +732,7 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           items={wishes}
           error={wishError}
           view={view}
+          person={person}
           season={season}
           purpose={purpose}
           onActions={setWishSheet}
