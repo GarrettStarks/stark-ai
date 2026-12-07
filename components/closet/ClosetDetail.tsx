@@ -267,6 +267,11 @@ export function ClosetDetail({ id }: { id: string }) {
   const others = family.filter((member) => member.id !== active.id);
   const colors = [...new Set(family.map((member) => member.color).filter((color): color is string => Boolean(color)))];
   const arriving = family.some((member) => member.status === "ordered" || member.status === "shipped");
+  const addedFromPhoto =
+    item.lookup_status === "found" ||
+    item.lookup_status === "not_found" ||
+    item.lookup_status === "manual" ||
+    item.lookup_status === "failed";
   const shipment = shipmentLink(item.notes) ?? pieces.map((piece) => shipmentLink(piece.notes)).find((link) => link) ?? null;
   const lookup =
     item.lookup_status === "processing"
@@ -424,7 +429,7 @@ export function ClosetDetail({ id }: { id: string }) {
         </a>
       ) : null}
       {decisionError ? <p className="text-sm text-alert">{decisionError}</p> : null}
-      {item.lookup_status !== "processing" && !entering ? (
+      {addedFromPhoto && !arriving && !entering ? (
         <ClosetProductPicker id={item.id} seed={item.brand ?? ""} onSaved={() => void refreshItem()} />
       ) : null}
       {pieces.length > 0 && colors.length > 0 ? <p className="text-sm text-ink/70">{colors.join(", ")}</p> : null}

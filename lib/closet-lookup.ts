@@ -398,7 +398,11 @@ export async function replaceClosetProduct(id: string, accessToken: string, page
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!row) throw new Error("That item is not in the closet.");
+  if (row.status === "ordered" || row.status === "shipped") throw new Error("That item is still on order.");
   if (row.lookup_status === "processing") throw new Error("Wait for the current search to finish.");
+  if (row.lookup_status !== "found" && row.lookup_status !== "not_found" && row.lookup_status !== "manual" && row.lookup_status !== "failed") {
+    throw new Error("Change the product on an item added from the closet.");
+  }
   const html = await readHtml(url);
   if (!html) throw new Error("Couldn't open that product page.");
   const draft = productFromHtml(html.html, html.finalUrl);
