@@ -22,11 +22,19 @@ export const metadata: Metadata = {
   title: { default: "STARK", template: "%s · STARK" },
   description: "A personal assistant for fuel, training, and the rest of the day.",
   applicationName: "STARK",
-  appleWebApp: { title: "STARK", statusBarStyle: "default" },
+  appleWebApp: {
+    capable: true,
+    title: "STARK",
+    statusBarStyle: "default",
+  },
+  formatDetection: { telephone: false },
+  // Next emits mobile-web-app-capable. iOS still keys standalone mode off the Apple-prefixed tag.
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 export const viewport: Viewport = {
   themeColor: "#ffffff",
+  colorScheme: "light",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

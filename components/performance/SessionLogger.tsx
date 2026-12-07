@@ -199,7 +199,7 @@ export function SessionLogger({ id }: { id: string }) {
   const completed = session.status === "completed";
 
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-52 pt-6">
+    <main className="app-screen mx-auto w-full max-w-lg px-4 pb-52 pt-6">
       <header className="mb-5">
         <Link href="/" className="text-sm text-gold-ink">
           ← Home

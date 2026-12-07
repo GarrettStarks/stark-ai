@@ -37,7 +37,7 @@ export function AuthShell({
   footer: ReactNode;
 }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center px-6 py-12">
+    <main className="app-screen mx-auto flex w-full max-w-sm flex-col justify-center px-6 py-12">
       <Mark />
       <h1 className="mt-8 text-center font-display text-4xl text-ink">{title}</h1>
       <div className="mt-6">{children}</div>

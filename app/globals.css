@@ -19,6 +19,34 @@ html,
 body {
   background: #ffffff;
   color: #161616;
+  color-scheme: light;
+}
+
+html {
+  height: 100%;
+}
+
+body {
+  box-sizing: border-box;
+  min-height: 100%;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app-screen {
+  min-height: 100dvh;
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 64rem) {
+  .dock-pane {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    height: 100dvh;
+    height: calc(100dvh - env(safe-area-inset-top, 0px));
+  }
 }
 
 ::selection {
