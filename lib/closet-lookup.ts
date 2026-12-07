@@ -1,8 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { decode as decodeJpeg } from "jpeg-js";
 import { CLOSET_BUCKET } from "@/lib/closet";
 
 const STALE_MS = 2 * 60 * 1000;
 const PAGE_LIMIT = 3;
+const VISUAL_LIMIT = 6;
 
 type Draft = {
   name: string | null;
@@ -32,8 +34,8 @@ export async function lookupClosetProduct(id: string, accessToken: string): Prom
       await finish(supabase, id, { lookup_status: "failed" });
       return;
     }
-    const pages = await searchPages(key, Buffer.from(await downloaded.data.arrayBuffer()).toString("base64"));
-    const draft = await firstProduct(pages);
+    const bytes = Buffer.from(await downloaded.data.arrayBuffer());
+    const draft = await findProduct(key, bytes, row.belongs_to);
     if (!draft?.name) {
       await finish(supabase, id, { lookup_status: "not_found" });
       return;
@@ -71,10 +73,10 @@ function authed(accessToken: string): SupabaseClient {
 async function claim(
   supabase: SupabaseClient,
   id: string,
-): Promise<{ source_photo_url: string | null; photo_url: string | null } | null> {
+): Promise<{ source_photo_url: string | null; photo_url: string | null; belongs_to: string } | null> {
   const { data: row, error } = await supabase
     .from("closet_items")
-    .select("lookup_status, lookup_started_at, source_photo_url, photo_url")
+    .select("lookup_status, lookup_started_at, source_photo_url, photo_url, belongs_to")
     .eq("id", id)
     .maybeSingle();
   if (error || !row || row.lookup_status !== "processing") return null;
@@ -88,7 +90,7 @@ async function claim(
   update = row.lookup_started_at ? update.eq("lookup_started_at", row.lookup_started_at) : update.is("lookup_started_at", null);
   const claimed = await update.select("id");
   if (claimed.error || !claimed.data?.length) return null;
-  return { source_photo_url: row.source_photo_url, photo_url: row.photo_url };
+  return { source_photo_url: row.source_photo_url, photo_url: row.photo_url, belongs_to: row.belongs_to ?? "" };
 }
 
 async function finish(supabase: SupabaseClient, id: string, patch: Record<string, unknown>) {
@@ -99,29 +101,289 @@ function objectPath(value: string) {
   return value.replace(/^closet-photos\//, "");
 }
 
-async function searchPages(key: string, image: string): Promise<string[]> {
+async function findProduct(key: string, bytes: Buffer, wearer: string): Promise<(Draft & { pageUrl: string }) | null> {
+  const seen = await describePhoto(key, bytes.toString("base64"));
+  const exact = await firstProduct(seen.pages);
+  if (exact?.name) return exact;
+  const query = visualQuery(seen, bytes, wearer);
+  if (!query) return null;
+  const pages = await searchWeb(query.text);
+  const ranked = await bestProduct(pages, query.brands, query.words);
+  if (!ranked) return null;
+  if (!ranked.brand && query.brands[0]) ranked.brand = query.brands[0];
+  if (!ranked.color && query.color) ranked.color = query.color;
+  if (!ranked.material && query.words.includes("denim")) ranked.material = "Denim";
+  if (!ranked.category) ranked.category = query.words.includes("bag") ? "Bags" : "Clothing";
+  return ranked;
+}
+
+type Seen = {
+  pages: string[];
+  logos: string[];
+  labels: { name: string; score: number }[];
+  text: string;
+  objects: string[];
+};
+
+async function describePhoto(key: string, image: string): Promise<Seen> {
   const response = await fetch(`https://vision.googleapis.com/v1/images:annotate?key=${encodeURIComponent(key)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      requests: [{ image: { content: image }, features: [{ type: "WEB_DETECTION", maxResults: 8 }] }],
+      requests: [
+        {
+          image: { content: image },
+          features: [
+            { type: "WEB_DETECTION", maxResults: 8 },
+            { type: "LOGO_DETECTION", maxResults: 3 },
+            { type: "LABEL_DETECTION", maxResults: 15 },
+            { type: "DOCUMENT_TEXT_DETECTION" },
+            { type: "OBJECT_LOCALIZATION", maxResults: 5 },
+          ],
+        },
+      ],
     }),
     signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new Error("Vision search failed.");
   const payload = (await response.json()) as {
-    responses?: { error?: { message?: string }; webDetection?: { pagesWithMatchingImages?: { url?: string }[] } }[];
+    responses?: {
+      error?: { message?: string };
+      webDetection?: { pagesWithMatchingImages?: { url?: string }[] };
+      logoAnnotations?: { description?: string; score?: number }[];
+      labelAnnotations?: { description?: string; score?: number }[];
+      fullTextAnnotation?: { text?: string };
+      localizedObjectAnnotations?: { name?: string }[];
+    }[];
   };
   const result = payload.responses?.[0];
   if (result?.error) throw new Error(result.error.message || "Vision search failed.");
   const pages: string[] = [];
   for (const page of result?.webDetection?.pagesWithMatchingImages ?? []) {
-    if (!page.url || pages.includes(page.url)) continue;
-    if (!publicHttps(page.url)) continue;
+    if (!page.url || pages.includes(page.url) || !publicHttps(page.url)) continue;
     pages.push(page.url);
     if (pages.length === PAGE_LIMIT) break;
   }
-  return pages;
+  return {
+    pages,
+    logos: (result?.logoAnnotations ?? []).filter((logo) => (logo.score ?? 0) >= 0.7 && logo.description).map((logo) => logo.description as string),
+    labels: (result?.labelAnnotations ?? [])
+      .filter((label) => label.description)
+      .map((label) => ({ name: label.description as string, score: label.score ?? 0 })),
+    text: result?.fullTextAnnotation?.text ?? "",
+    objects: (result?.localizedObjectAnnotations ?? []).map((item) => item.name ?? "").filter(Boolean),
+  };
+}
+
+const LABEL_WORDS: Record<string, string> = {
+  denim: "denim",
+  "dress shirt": "shirt",
+  "active shirt": "shirt",
+  zipper: "quarter zip",
+  jeans: "jeans",
+  jacket: "jacket",
+  coat: "coat",
+  sweater: "sweater",
+  shoe: "shoes",
+  sneaker: "sneakers",
+  bag: "bag",
+  dress: "dress",
+  skirt: "skirt",
+  pants: "pants",
+  shorts: "shorts",
+  hoodie: "hoodie",
+  polo: "polo",
+  blazer: "blazer",
+};
+
+const LABEL_NOISE = new Set(["loose", "coupe", "lache", "buelto", "cotton", "polyester", "nylon", "made", "size", "medium", "small", "large", "denim"]);
+
+function visualQuery(seen: Seen, bytes: Buffer, wearer: string): { text: string; brands: string[]; words: string[]; color: string | null } | null {
+  const brands = seen.logos.length ? seen.logos.slice(0, 1) : labelBrands(seen.text);
+  if (!brands.length) return null;
+  const words = clothingWords(seen);
+  if (words.includes("jacket") || words.includes("coat")) {
+    const zip = words.indexOf("quarter zip");
+    if (zip >= 0) words.splice(zip, 1);
+  }
+  const pixels = readPixels(bytes);
+  const color = pixels ? colorName(sample(pixels, [0.35, 0.4, 0.65, 0.7])) : null;
+  const shirt = words.includes("shirt") || (seen.objects.includes("Top") && !seen.objects.includes("Outerwear"));
+  const sleeve = shirt && pixels && shortSleeves(pixels) ? "short sleeve" : null;
+  const whose = wearer === "Garrett" ? "men's" : wearer === "Crystal" ? "women's" : null;
+  const parts = [whose, brands[0], color, ...words, sleeve].filter((part): part is string => Boolean(part));
+  return { text: parts.join(" "), brands, words: [...words, ...(sleeve ? [sleeve] : [])], color };
+}
+
+function labelBrands(text: string): string[] {
+  for (const line of text.split(/\n/)) {
+    for (const word of line.trim().split(/\s+/)) {
+      const clean = word.replace(/[^A-Za-z]/g, "");
+      if (clean.length < 5 || clean.length > 20 || clean !== clean.toUpperCase()) continue;
+      if (LABEL_NOISE.has(clean.toLowerCase())) continue;
+      return [clean[0] + clean.slice(1).toLowerCase()];
+    }
+  }
+  return [];
+}
+
+function clothingWords(seen: Seen): string[] {
+  const words: string[] = [];
+  for (const label of seen.labels) {
+    const min = label.name.toLowerCase() === "zipper" ? 0.6 : 0.75;
+    if (label.score < min) continue;
+    const word = LABEL_WORDS[label.name.toLowerCase()];
+    if (word && !words.includes(word)) words.push(word);
+  }
+  return words;
+}
+
+type Rgb = { r: number; g: number; b: number };
+type Pixels = { data: Uint8Array; width: number; height: number };
+
+function readPixels(bytes: Buffer): Pixels | null {
+  try {
+    const decoded = decodeJpeg(bytes, { useTArray: true, tolerantDecoding: true });
+    if (!decoded.width || !decoded.height) return null;
+    return { data: decoded.data, width: decoded.width, height: decoded.height };
+  } catch {
+    return null;
+  }
+}
+
+function sample(pixels: Pixels, box: [number, number, number, number]): Rgb {
+  const x0 = Math.max(0, Math.floor(box[0] * pixels.width));
+  const y0 = Math.max(0, Math.floor(box[1] * pixels.height));
+  const x1 = Math.min(pixels.width, Math.max(x0 + 1, Math.floor(box[2] * pixels.width)));
+  const y1 = Math.min(pixels.height, Math.max(y0 + 1, Math.floor(box[3] * pixels.height)));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let y = y0; y < y1; y += 4) {
+    for (let x = x0; x < x1; x += 4) {
+      const i = (y * pixels.width + x) * 4;
+      r += pixels.data[i];
+      g += pixels.data[i + 1];
+      b += pixels.data[i + 2];
+      n++;
+    }
+  }
+  return { r: r / n, g: g / n, b: b / n };
+}
+
+function shortSleeves(pixels: Pixels): boolean {
+  const background = sample(pixels, [0, 0, 0.12, 0.12]);
+  const garment = sample(pixels, [0.35, 0.4, 0.65, 0.7]);
+  const nearerBackground = (region: Rgb) => distance(region, background) < distance(region, garment);
+  const shoulders = [sample(pixels, [0.02, 0.28, 0.16, 0.42]), sample(pixels, [0.84, 0.28, 0.98, 0.42])];
+  const lows = [sample(pixels, [0.02, 0.62, 0.16, 0.82]), sample(pixels, [0.84, 0.62, 0.98, 0.82])];
+  return shoulders.some((region) => !nearerBackground(region)) && lows.every(nearerBackground);
+}
+
+function distance(a: Rgb, b: Rgb) {
+  return (a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2;
+}
+
+function colorName(rgb: Rgb): string | null {
+  const max = Math.max(rgb.r, rgb.g, rgb.b);
+  const min = Math.min(rgb.r, rgb.g, rgb.b);
+  const light = (max + min) / 2;
+  const span = max - min;
+  const sat = span === 0 ? 0 : light > 127.5 ? span / (510 - max - min) : span / (max + min);
+  if (sat < 0.15) {
+    if (light < 55) return "black";
+    if (light > 210) return "white";
+    return null;
+  }
+  const hue = max === rgb.r ? ((rgb.g - rgb.b) / span) % 6 : max === rgb.g ? (rgb.b - rgb.r) / span + 2 : (rgb.r - rgb.g) / span + 4;
+  const deg = (hue * 60 + 360) % 360;
+  if (deg < 20 || deg >= 345) return "red";
+  if (deg < 45) return "orange";
+  if (deg < 70) return "yellow";
+  if (deg < 160) return "green";
+  if (deg < 250) return "blue";
+  if (deg < 320) return "purple";
+  return "pink";
+}
+
+async function searchWeb(query: string): Promise<string[]> {
+  const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(8000),
+    headers: { accept: "text/html", "user-agent": browserAgent() },
+  });
+  if (!response.ok) return [];
+  const html = await response.text();
+  const pages: string[] = [];
+  for (const match of html.matchAll(/class="result__a" href="([^"]+)"/g)) {
+    let href = decode(match[1]);
+    const wrapped = href.match(/[?&]uddg=([^&]+)/);
+    if (wrapped) {
+      try {
+        href = decodeURIComponent(wrapped[1]);
+      } catch {
+        continue;
+      }
+    }
+    if (!usefulPage(href) || pages.includes(href)) continue;
+    pages.push(href);
+  }
+  pages.sort((a, b) => productRank(a) - productRank(b));
+  return pages.slice(0, VISUAL_LIMIT);
+}
+
+function usefulPage(value: string) {
+  const url = publicHttps(value);
+  if (!url) return false;
+  if (/(^|\.)(duckduckgo|google|amazon|ebay|pinterest|instagram|facebook|youtube|poshmark|mercari|depop|etsy|grailed|vinted)\.com$/.test(url.hostname)) return false;
+  return !/\/collections\/|\/search|\/brand\/|\/c\//.test(url.pathname.toLowerCase());
+}
+
+function productRank(value: string) {
+  return /\/products?\/|\/p\/|\/prd-|\/ip\//i.test(value) ? 0 : 1;
+}
+
+async function bestProduct(
+  pages: string[],
+  brands: string[],
+  words: string[],
+): Promise<(Draft & { pageUrl: string }) | null> {
+  let best: (Draft & { pageUrl: string }) | null = null;
+  let bestScore = -1;
+  for (const page of pages) {
+    const url = publicHttps(page);
+    if (!url) continue;
+    try {
+      const html = await readHtml(url);
+      if (!html) continue;
+      const draft = productFromHtml(html.html, html.finalUrl);
+      if (!draft?.name) continue;
+      const score = rankProduct(draft, html.finalUrl.toString(), brands, words);
+      if (score > bestScore) {
+        best = { ...draft, pageUrl: html.finalUrl.toString() };
+        bestScore = score;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return best;
+}
+
+function rankProduct(draft: Draft, pageUrl: string, brands: string[], words: string[]) {
+  const hay = `${draft.name ?? ""} ${draft.brand ?? ""} ${draft.retailer ?? ""} ${pageUrl}`.toLowerCase();
+  const host = (() => {
+    try {
+      return new URL(pageUrl).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  })();
+  if (!brands.some((brand) => hay.includes(brand.toLowerCase()) || hay.includes(brand.toLowerCase().replace(/\s+/g, "")))) return -1;
+  const overlap = words.reduce((score, word) => score + (hay.includes(word.toLowerCase()) ? 1 : 0), 0);
+  const official = brands.some((brand) => host.includes(brand.toLowerCase().replace(/\s+/g, ""))) ? 3 : 0;
+  return overlap + official;
 }
 
 async function firstProduct(pages: string[]): Promise<(Draft & { pageUrl: string }) | null> {
@@ -166,6 +428,10 @@ function productFromHtml(html: string, pageUrl: URL): Draft | null {
   const chosen = ranked[0];
   if (chosen?.name) {
     if (!chosen.retailer && site) chosen.retailer = clip(site, 80);
+    if (!chosen.image) {
+      const image = meta(html, "og:image");
+      if (image) chosen.image = absolute(image, pageUrl);
+    }
     return chosen;
   }
   if ((meta(html, "og:type") ?? "").toLowerCase() !== "product" || !title) return null;
@@ -265,6 +531,7 @@ function imageOf(value: unknown, pageUrl: URL): string | null {
 function absolute(value: string, pageUrl: URL): string | null {
   try {
     const url = new URL(value, pageUrl);
+    if (url.protocol === "http:") url.protocol = "https:";
     return publicHttps(url.toString()) ? url.toString() : null;
   } catch {
     return null;
@@ -353,7 +620,9 @@ function decode(value: string) {
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ");
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, num: string) => String.fromCodePoint(Number(num)));
 }
 
 function browserAgent() {

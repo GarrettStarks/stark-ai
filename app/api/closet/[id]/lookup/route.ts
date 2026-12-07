@@ -25,7 +25,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
 
   const started = row.lookup_started_at ? Date.parse(row.lookup_started_at) : 0;
   const stale = !started || Date.now() - started > STALE_MS;
-  const retry = row.lookup_status === "failed" || (row.lookup_status === "processing" && stale);
+  const retry = row.lookup_status === "failed" || row.lookup_status === "not_found" || (row.lookup_status === "processing" && stale);
   if (!retry) return NextResponse.json({ ok: true });
 
   const reset = await supabase

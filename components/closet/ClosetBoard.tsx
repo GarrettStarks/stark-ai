@@ -357,12 +357,21 @@ export function ClosetBoard() {
   }
 
   function caption(item: ClosetItem, brandName?: string | null) {
-    const hidden = item.gift_hidden ? "Hidden" : null;
     const label = lookupLabel(item);
-    if (label) return [item.belongs_to, label, hidden].filter(Boolean).join(" · ");
+    if (label) return [item.belongs_to, label].filter(Boolean).join(" · ");
     const pieces = childrenByParent.get(item.id)?.length ?? 0;
     const setCount = pieces > 0 ? `${pieces + 1} in this set` : null;
-    return [item.belongs_to, item.category, brandName, setCount, hidden].filter(Boolean).join(" · ");
+    return [item.belongs_to, item.category, brandName, setCount].filter(Boolean).join(" · ");
+  }
+
+  function ItemCaption({ item, brandName }: { item: ClosetItem; brandName?: string | null }) {
+    const text = caption(item, brandName);
+    return (
+      <p className="truncate text-xs text-ink/50">
+        {text}
+        {item.gift_hidden ? <span className="text-alert">{text ? " · Hidden" : "Hidden"}</span> : null}
+      </p>
+    );
   }
 
   function giftIds(item: ClosetItem) {
@@ -508,7 +517,7 @@ export function ClosetBoard() {
                   <ItemPhoto src={photos.get(item.id)} />
                 </div>
                 <p className="mt-2 truncate text-sm text-ink">{item.name}</p>
-                <p className="truncate text-xs text-ink/50">{caption(item)}</p>
+                <ItemCaption item={item} />
               </>
             );
             return (
@@ -529,7 +538,7 @@ export function ClosetBoard() {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm text-ink">{item.name}</p>
-                  <p className="truncate text-xs text-ink/50">{caption(item, item.brand)}</p>
+                  <ItemCaption item={item} brandName={item.brand} />
                 </div>
               </Link>
             </li>

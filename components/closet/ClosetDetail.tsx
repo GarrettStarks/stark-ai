@@ -229,7 +229,7 @@ export function ClosetDetail({ id }: { id: string }) {
         <h1 className="font-display text-3xl text-ink">{item.name}</h1>
         <p className="mt-1 text-sm text-ink/55">
           {item.belongs_to} · {lookup ?? item.status}
-          {item.gift_hidden ? " · Hidden" : ""}
+          {item.gift_hidden ? <span className="text-alert"> · Hidden</span> : null}
         </p>
       </div>
       {item.lookup_status === "processing" ? (
@@ -238,6 +238,14 @@ export function ClosetDetail({ id }: { id: string }) {
       {item.lookup_status === "not_found" && !entering ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-ink/70">Could not find this product online.</p>
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={() => void retryLookup()}
+            className="h-12 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+          >
+            {retrying ? "Trying…" : "Try again"}
+          </button>
           <button
             type="button"
             onClick={() => setEntering(true)}
