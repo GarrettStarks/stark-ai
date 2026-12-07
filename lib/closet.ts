@@ -375,6 +375,13 @@ export async function setWishlistHidden(ids: string[], hidden: boolean, userId: 
   if ((updated.data?.length ?? 0) !== ids.length) throw new Error("Couldn't update that gift.");
 }
 
+export async function removeWishlistItem(id: string): Promise<void> {
+  const supabase = client();
+  const deleted = await supabase.from("closet_wishlist").delete().eq("id", id).select("id");
+  if (deleted.error) throw new Error(deleted.error.message);
+  if (!deleted.data?.length) throw new Error("Couldn't remove that item.");
+}
+
 export async function resolvePhoto(value: string | null): Promise<string | null> {
   if (!value) return null;
   if (remotePhoto(value)) return value;

@@ -2,14 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
-import { getWishlistItem, wishlistLink, type WishlistItem } from "@/lib/closet";
+import { getWishlistItem, removeWishlistItem, wishlistLink, type WishlistItem } from "@/lib/closet";
 
 export function WishlistDetail({ id }: { id: string }) {
+  const router = useRouter();
   const [item, setItem] = useState<WishlistItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancel = false;
@@ -33,6 +37,19 @@ export function WishlistDetail({ id }: { id: string }) {
       cancel = true;
     };
   }, [id]);
+
+  async function remove() {
+    if (!item || removing) return;
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      await removeWishlistItem(item.id);
+      router.push("/closet?screen=wishlist");
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : "Couldn't remove that item.");
+      setRemoving(false);
+    }
+  }
 
   if (error) return <p className="px-4 py-8 text-sm text-alert">{error}</p>;
   if (missing) {
@@ -113,6 +130,10 @@ export function WishlistDetail({ id }: { id: string }) {
           ))}
         </dl>
       ) : null}
+      {removeError ? <p className="text-sm text-alert">{removeError}</p> : null}
+      <button type="button" disabled={removing} onClick={() => void remove()} className="self-start text-sm text-gold-ink disabled:opacity-40">
+        {removing ? "Removing…" : "Remove"}
+      </button>
     </div>
   );
 }
