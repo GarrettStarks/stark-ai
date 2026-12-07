@@ -57,8 +57,8 @@ export function readPhotoCrop(value: unknown): PhotoCrop | null {
   const height = number(row.height);
   if (x == null || y == null || width == null || height == null) return null;
   if (x < 0 || y < 0 || width <= 0 || height <= 0 || x > 1 || y > 1) return null;
-  let xu = units(x);
-  let yu = units(y);
+  const xu = units(x);
+  const yu = units(y);
   let wu = units(width);
   let hu = units(height);
   if (xu + wu > 10000) wu = 10000 - xu;
