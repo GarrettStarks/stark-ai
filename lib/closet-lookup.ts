@@ -53,7 +53,7 @@ export async function lookupClosetProduct(id: string, accessToken: string): Prom
       ...(draft.pageUrl ? { product_url: draft.pageUrl } : {}),
       ...(draft.price != null ? { retail_value: draft.price } : {}),
       ...(draft.currency ? { currency: draft.currency } : {}),
-      ...(photo ? { photo_url: photo } : {}),
+      ...(photo ? { photo_url: photo, photo_crop: null } : {}),
     });
   } catch {
     await finish(supabase, id, { lookup_status: "failed" });
@@ -307,7 +307,7 @@ function colorName(rgb: Rgb): string | null {
   return "pink";
 }
 
-async function searchWeb(query: string): Promise<string[]> {
+async function searchWeb(query: string, limit = VISUAL_LIMIT): Promise<string[]> {
   const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
     redirect: "follow",
     signal: AbortSignal.timeout(8000),
@@ -330,7 +330,97 @@ async function searchWeb(query: string): Promise<string[]> {
     pages.push(href);
   }
   pages.sort((a, b) => productRank(a) - productRank(b));
-  return pages.slice(0, VISUAL_LIMIT);
+  return pages.slice(0, limit);
+}
+
+export type ProductHit = {
+  name: string;
+  brand: string | null;
+  retailer: string | null;
+  price: number | null;
+  currency: string | null;
+  image: string | null;
+  pageUrl: string;
+};
+
+export async function searchClosetProducts(query: string): Promise<ProductHit[]> {
+  const text = query.trim().replace(/\s+/g, " ");
+  if (text.length < 2 || text.length > 120) return [];
+  const pages = await searchWeb(text, 8);
+  const words = text.toLowerCase().split(/\s+/).filter((word) => word.length > 2);
+  const hits = await Promise.all(
+    pages.map(async (page) => {
+      const url = publicHttps(page);
+      if (!url) return null;
+      try {
+        const html = await readHtml(url);
+        if (!html) return null;
+        const draft = productFromHtml(html.html, html.finalUrl);
+        if (!draft?.name) return null;
+        const pageUrl = html.finalUrl.toString();
+        return { hit: toHit(draft, pageUrl), score: rankQuery(draft, pageUrl, words) };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return hits
+    .filter((entry): entry is { hit: ProductHit; score: number } => Boolean(entry))
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.hit);
+}
+
+function toHit(draft: Draft, pageUrl: string): ProductHit {
+  return {
+    name: draft.name ?? "",
+    brand: draft.brand,
+    retailer: draft.retailer,
+    price: draft.price,
+    currency: draft.currency,
+    image: draft.image,
+    pageUrl,
+  };
+}
+
+function rankQuery(draft: Draft, pageUrl: string, words: string[]) {
+  const hay = `${draft.name ?? ""} ${draft.brand ?? ""} ${draft.retailer ?? ""} ${pageUrl}`.toLowerCase();
+  return words.reduce((score, word) => score + (hay.includes(word) ? 1 : 0), 0);
+}
+
+export async function replaceClosetProduct(id: string, accessToken: string, pageUrl: string): Promise<void> {
+  const url = publicHttps(pageUrl);
+  if (!url || !usefulPage(url.toString())) throw new Error("That product link is not usable.");
+  const supabase = authed(accessToken);
+  const { data: row, error } = await supabase
+    .from("closet_items")
+    .select("status, source_photo_url, lookup_status")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!row) throw new Error("That item is not in the closet.");
+  if (row.lookup_status === "processing") throw new Error("Wait for the current search to finish.");
+  const html = await readHtml(url);
+  if (!html) throw new Error("Couldn't open that product page.");
+  const draft = productFromHtml(html.html, html.finalUrl);
+  if (!draft?.name) throw new Error("Couldn't read a product from that page.");
+  const photo = draft.image ? await storeProductImage(supabase, id, draft.image) : null;
+  const patch: Record<string, unknown> = {
+    lookup_status: "found",
+    name: draft.name,
+    brand: draft.brand,
+    retailer: draft.retailer,
+    product_url: html.finalUrl.toString(),
+    retail_value: draft.price,
+    ...(draft.category ? { category: draft.category } : {}),
+    ...(draft.color ? { color: draft.color } : {}),
+    ...(draft.material ? { material: draft.material } : {}),
+    ...(draft.currency ? { currency: draft.currency } : {}),
+    ...(photo ? { photo_url: photo, photo_crop: null } : row.source_photo_url ? { photo_url: row.source_photo_url, photo_crop: null } : {}),
+    ...(row.status === "processing" ? { status: "owned" } : {}),
+  };
+  const updated = await supabase.from("closet_items").update(patch).eq("id", id).select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that item.");
 }
 
 function usefulPage(value: string) {
@@ -529,8 +619,10 @@ function imageOf(value: unknown, pageUrl: URL): string | null {
 }
 
 function absolute(value: string, pageUrl: URL): string | null {
+  const trimmed = value.trim().replace(/^(https?)\s*:\s*\/\s*\//i, "$1://");
+  if (!trimmed) return null;
   try {
-    const url = new URL(value, pageUrl);
+    const url = new URL(trimmed, pageUrl);
     if (url.protocol === "http:") url.protocol = "https:";
     return publicHttps(url.toString()) ? url.toString() : null;
   } catch {

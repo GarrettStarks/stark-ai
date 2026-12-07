@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClosetManualForm } from "@/components/closet/ClosetManualForm";
-import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, setClosetStatus, shipmentLink, type ClosetItem } from "@/lib/closet";
+import { FramedPhoto, PhotoCropper } from "@/components/closet/ClosetPhoto";
+import { ClosetProductPicker } from "@/components/closet/ClosetProductPicker";
+import { detachFromBundle, getClosetItem, listBundlePieces, resolvePhotoMap, savePhotoCrop, setClosetStatus, shipmentLink, type ClosetItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
+import { cropToStore, type PhotoCrop } from "@/lib/photo-crop";
 
 const FIELDS: { key: keyof ClosetItem; label: string }[] = [
   { key: "brand", label: "Brand" },
@@ -45,6 +48,10 @@ export function ClosetDetail({ id }: { id: string }) {
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [entering, setEntering] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [cropping, setCropping] = useState(false);
+  const [draft, setDraft] = useState<PhotoCrop>({ x: 0, y: 0, width: 1, height: 1 });
+  const [cropBusy, setCropBusy] = useState<"save" | "revert" | null>(null);
+  const [cropError, setCropError] = useState<string | null>(null);
   const kicked = useRef<string | null>(null);
 
   useEffect(() => {
@@ -56,6 +63,9 @@ export function ClosetDetail({ id }: { id: string }) {
     setMissing(false);
     setError(null);
     setEntering(false);
+    setCropping(false);
+    setCropError(null);
+    setCropBusy(null);
     getClosetItem(id)
       .then(async (next) => {
         if (cancel) return;
@@ -89,6 +99,11 @@ export function ClosetDetail({ id }: { id: string }) {
     }, 3000);
     return () => window.clearInterval(timer);
   }, [id, item?.lookup_status]);
+
+  useEffect(() => {
+    setCropping(false);
+    setCropError(null);
+  }, [activeId]);
 
   useEffect(() => {
     if (!item || item.lookup_status !== "processing") return;
@@ -144,6 +159,55 @@ export function ClosetDetail({ id }: { id: string }) {
       setDecisionError(err instanceof Error ? err.message : "Couldn't update that item.");
     } finally {
       setDeciding(null);
+    }
+  }
+
+  function writeCrop(targetId: string, crop: PhotoCrop | null) {
+    setItem((current) => (current && current.id === targetId ? { ...current, photo_crop: crop } : current));
+    setPieces((current) => current.map((piece) => (piece.id === targetId ? { ...piece, photo_crop: crop } : piece)));
+  }
+
+  function startCrop() {
+    if (!item || !activeId) return;
+    const member = [item, ...pieces].find((row) => row.id === activeId) ?? item;
+    setDraft(member.photo_crop ?? { x: 0, y: 0, width: 1, height: 1 });
+    setCropError(null);
+    setCropping(true);
+  }
+
+  function cancelCrop() {
+    setCropping(false);
+    setCropError(null);
+  }
+
+  async function saveCrop() {
+    if (!activeId) return;
+    setCropBusy("save");
+    setCropError(null);
+    const next = cropToStore(draft);
+    try {
+      await savePhotoCrop(activeId, next);
+      writeCrop(activeId, next);
+      setCropping(false);
+    } catch (err) {
+      setCropError(err instanceof Error ? err.message : "Couldn't save that crop.");
+    } finally {
+      setCropBusy(null);
+    }
+  }
+
+  async function revertCrop() {
+    if (!activeId) return;
+    setCropBusy("revert");
+    setCropError(null);
+    try {
+      await savePhotoCrop(activeId, null);
+      writeCrop(activeId, null);
+      setCropping(false);
+    } catch (err) {
+      setCropError(err instanceof Error ? err.message : "Couldn't restore that photo.");
+    } finally {
+      setCropBusy(null);
     }
   }
 
@@ -203,21 +267,75 @@ export function ClosetDetail({ id }: { id: string }) {
       <Link href="/closet" className="self-start text-sm text-gold-ink">
         Closet
       </Link>
-      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-        <PiecePhoto src={photos.get(active.id)} />
+      <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+        {cropping && photos.get(active.id) ? (
+          <PhotoCropper src={photos.get(active.id) as string} crop={draft} onChange={setDraft} />
+        ) : (
+          <FramedPhoto src={photos.get(active.id)} crop={active.photo_crop} />
+        )}
+        {!cropping && photos.get(active.id) ? (
+          <div className="absolute inset-x-3 bottom-3 z-10 flex justify-end gap-2">
+            {active.photo_crop ? (
+              <button
+                type="button"
+                disabled={cropBusy !== null}
+                onClick={() => void revertCrop()}
+                className="h-9 rounded-full border border-line bg-white px-3.5 text-xs font-semibold tracking-[0.14em] text-ink uppercase shadow-sm disabled:opacity-40"
+              >
+                {cropBusy === "revert" ? "Restoring…" : "Original"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={cropBusy !== null}
+              onClick={startCrop}
+              className="h-9 rounded-full bg-gold px-3.5 text-xs font-semibold tracking-[0.14em] text-white uppercase shadow-sm disabled:opacity-40"
+            >
+              Crop
+            </button>
+          </div>
+        ) : null}
       </div>
+      {cropping ? (
+        <>
+          <p className="text-sm text-ink/55">Drag the frame. Corners resize it.</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={cropBusy !== null}
+              onClick={cancelCrop}
+              className="h-12 flex-1 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={cropBusy !== null}
+              onClick={() => void saveCrop()}
+              className="h-12 flex-1 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+            >
+              {cropBusy === "save" ? "Saving…" : "Done"}
+            </button>
+          </div>
+        </>
+      ) : null}
+      {cropError ? <p className="text-sm text-alert">{cropError}</p> : null}
       {others.length > 0 ? (
         <ul className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {others.map((member) => (
             <li key={member.id} className="w-16 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveId(member.id)}
+                onClick={() => {
+                  setCropping(false);
+                  setCropError(null);
+                  setActiveId(member.id);
+                }}
                 aria-label={[member.color, member.name].filter(Boolean).join(", ")}
                 className="block w-full"
               >
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
-                  <PiecePhoto src={photos.get(member.id)} />
+                  <FramedPhoto src={photos.get(member.id)} crop={member.photo_crop} />
                 </div>
                 <p className="mt-1 truncate text-center text-[11px] text-ink/55">{member.color ?? member.name}</p>
               </button>
@@ -308,6 +426,9 @@ export function ClosetDetail({ id }: { id: string }) {
         </a>
       ) : null}
       {decisionError ? <p className="text-sm text-alert">{decisionError}</p> : null}
+      {item.lookup_status !== "processing" && !entering ? (
+        <ClosetProductPicker id={item.id} seed={item.brand ?? ""} onSaved={() => void refreshItem()} />
+      ) : null}
       {pieces.length > 0 && colors.length > 0 ? <p className="text-sm text-ink/70">{colors.join(", ")}</p> : null}
       {waiting && !lookup ? <p className="text-sm leading-relaxed text-ink/60">Details will be added after the photo is reviewed.</p> : null}
       {pieces.length > 0 ? (
@@ -340,7 +461,7 @@ export function ClosetDetail({ id }: { id: string }) {
                 {pieces.map((piece) => (
                   <li key={piece.id} className="flex items-center gap-3 py-3">
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
-                      <PiecePhoto src={photos.get(piece.id)} />
+                      <FramedPhoto src={photos.get(piece.id)} crop={piece.photo_crop} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-ink">{piece.name}</p>
@@ -380,11 +501,6 @@ export function ClosetDetail({ id }: { id: string }) {
       ) : null}
     </div>
   );
-}
-
-function PiecePhoto({ src }: { src: string | undefined }) {
-  if (!src) return <span className="text-xs text-ink/35">No photo</span>;
-  return <img src={src} alt="" referrerPolicy="no-referrer" className="h-full w-full object-contain" />;
 }
 
 function money(value: number, currency: string | null) {

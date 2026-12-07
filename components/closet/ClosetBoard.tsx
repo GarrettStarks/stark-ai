@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
+import { FramedPhoto } from "@/components/closet/ClosetPhoto";
 import { attachToBundle, listClosetItems, resolvePhotoMap, setGiftHidden, WEARERS, type ClosetItem, type Wearer } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
@@ -138,11 +139,6 @@ function LayoutToggle({ view, onChange }: { view: View; onChange: (next: View) =
       </button>
     </div>
   );
-}
-
-function ItemPhoto({ src }: { src: string | undefined }) {
-  if (!src) return <span className="text-xs text-ink/35">No photo</span>;
-  return <img src={src} alt="" referrerPolicy="no-referrer" className="h-full w-full object-contain" />;
 }
 
 function SelectCircle({
@@ -514,7 +510,7 @@ export function ClosetBoard() {
             const body = (
               <>
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-                  <ItemPhoto src={photos.get(item.id)} />
+                  <FramedPhoto src={photos.get(item.id)} crop={item.photo_crop} />
                 </div>
                 <p className="mt-2 truncate text-sm text-ink">{item.name}</p>
                 <ItemCaption item={item} />
@@ -534,7 +530,7 @@ export function ClosetBoard() {
             <li key={item.id}>
               <Link href={`/closet/${item.id}`} className="flex items-center gap-3 py-3">
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
-                  <ItemPhoto src={photos.get(item.id)} />
+                  <FramedPhoto src={photos.get(item.id)} crop={item.photo_crop} />
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm text-ink">{item.name}</p>

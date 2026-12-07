@@ -1,3 +1,4 @@
+import { readPhotoCrop, type PhotoCrop } from "@/lib/photo-crop";
 import { getSupabase } from "@/lib/supabase/browser";
 
 export const CLOSET_BUCKET = "closet-photos";
@@ -20,6 +21,7 @@ export type ClosetItem = {
   style_id: string | null;
   photo_url: string | null;
   source_photo_url: string | null;
+  photo_crop: PhotoCrop | null;
   product_url: string | null;
   retailer: string | null;
   order_number: string | null;
@@ -47,7 +49,7 @@ export type ClosetItem = {
 };
 
 const COLUMNS =
-  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, photo_crop, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -76,6 +78,7 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     style_id: text(row.style_id),
     photo_url: text(row.photo_url),
     source_photo_url: text(row.source_photo_url),
+    photo_crop: readPhotoCrop(row.photo_crop),
     product_url: text(row.product_url),
     retailer: text(row.retailer),
     order_number: text(row.order_number),
@@ -172,6 +175,12 @@ export function shipmentLink(notes: string | null): { carrier: string; number: s
     return { carrier: carrier.name, number: match[1], href: carrier.href(match[1]) };
   }
   return null;
+}
+
+export async function savePhotoCrop(id: string, crop: PhotoCrop | null): Promise<void> {
+  const supabase = client();
+  const { error } = await supabase.from("closet_items").update({ photo_crop: crop }).eq("id", id);
+  if (error) throw new Error(error.message);
 }
 
 export async function setClosetStatus(ids: string | string[], status: "owned" | "returned"): Promise<void> {
