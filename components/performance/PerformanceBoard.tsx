@@ -73,7 +73,7 @@ export function PerformanceBoard() {
     try {
       const chosen = DAYS.find((item) => item.key === day)!;
       const session = await startSession(chosen.sessionType);
-      router.push(`/performance/session/${session.id}`);
+      router.push(`/health/session/${session.id}`);
     } catch (err) {
       setStartError(err instanceof Error ? err.message : "Could not start workout");
       setStarting(false);
@@ -91,11 +91,9 @@ export function PerformanceBoard() {
   if (error || !data || !view) return <p className="px-4 py-8 text-sm text-alert">{error ?? "Failed to load performance"}</p>;
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
+    <div className="flex flex-col gap-4">
       <header>
-        <p className="text-[10px] uppercase tracking-[0.28em] text-gold-ink">PRF · Performance</p>
-        <h1 className="mt-1 font-display text-3xl tracking-[0.12em] text-ink">Training</h1>
-        <p className="mt-1 text-sm text-ink/60">Completed sessions · America/Chicago</p>
+        <p className="text-sm text-ink/60">Completed sessions · America/Chicago</p>
         {!data.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}
       </header>
 
@@ -106,7 +104,7 @@ export function PerformanceBoard() {
             <p className="mt-1 font-display text-xl text-ink">{sessionTitle(view.live.session_type)}</p>
             <p className="text-sm text-ink/65">{formatDay(view.live.session_date, true)}</p>
             <Link
-              href={`/performance/session/${view.live.id}`}
+              href={`/health/session/${view.live.id}`}
               className="mt-4 flex h-12 items-center justify-center rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase"
             >
               Resume workout

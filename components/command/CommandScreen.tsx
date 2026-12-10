@@ -14,8 +14,7 @@ import { metricSeries } from "@/lib/series";
 
 export function CommandScreen() {
   const { profile, loading: authLoading, enabledModules } = useAuth();
-  const showFuel = enabledModules.includes("FUL");
-  const showTraining = enabledModules.includes("PRF");
+  const showHealth = enabledModules.includes("HLT");
   const firstName = profile.displayName.split(/\s+/)[0] ?? "";
   const [hub, setHub] = useState<HubSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,29 +48,26 @@ export function CommandScreen() {
     const mass = metricSeries(hub.metrics).at(-1);
     const status = systemLine({
       linked: hub.linked,
-      live: showTraining && Boolean(hub.open),
-      proteinShort: showFuel && proteinIsShort(totals, hub.targets),
-      doseDue: showFuel && due.length > 0,
-      trainingQuiet: showTraining && training.in7 === 0,
+      live: showHealth && Boolean(hub.open),
+      proteinShort: showHealth && proteinIsShort(totals, hub.targets),
+      doseDue: showHealth && due.length > 0,
+      trainingQuiet: showHealth && training.in7 === 0,
     });
     return { totals, training, due, mass, status, foods };
-  }, [hub, today, showFuel, showTraining]);
+  }, [hub, today, showHealth]);
 
   if (loading || authLoading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
   if (!hub || !brief) return <div className="px-6 py-10">{error ? <Notice>{error}</Notice> : null}</div>;
-
-  const cards = Number(showFuel) + Number(showTraining);
 
   return (
     <div
       className={cn(
         "mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:items-start lg:px-8 lg:py-10",
-        cards === 2 && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)_minmax(0,1fr)]",
-        cards === 1 && "lg:mx-auto lg:max-w-3xl lg:grid-cols-2",
+        showHealth && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)_minmax(0,1fr)]",
       )}
     >
-      {showFuel ? (
-      <HudPanel code="FUL" eyebrow="Fuel" title="Today" className="order-2 lg:order-1">
+      {showHealth ? (
+      <HudPanel eyebrow="Fuel" title="Today" className="order-2 lg:order-1">
         <div className="flex justify-around gap-2">
           <SegmentRing value={brief.totals.calories} max={hub.targets.calories} label="Calories" unit="kcal" />
           <SegmentRing value={brief.totals.protein} max={hub.targets.protein_g} label="Protein" unit="g" />
@@ -81,13 +77,13 @@ export function CommandScreen() {
           Carbs {Math.round(brief.totals.carbs)}g · Fat {Math.round(brief.totals.fat)}g
           {brief.due.length > 0 ? ` · ${brief.due.length} dose${brief.due.length === 1 ? "" : "s"} still due` : ""}
         </p>
-        <Link href="/fuel" className="mt-4 inline-flex text-[11px] uppercase tracking-[0.2em] text-gold-ink">
+        <Link href="/health" className="mt-4 inline-flex text-[11px] uppercase tracking-[0.2em] text-gold-ink">
           Open fuel
         </Link>
       </HudPanel>
       ) : null}
 
-      <div className={cn("order-1 flex flex-col items-center", cards === 2 && "lg:order-2", cards === 0 && "mx-auto max-w-md")}>
+      <div className={cn("order-1 flex flex-col items-center", showHealth ? "lg:order-2" : "mx-auto max-w-md")}>
         <ArcReactor />
         {firstName ? <p className="mt-4 text-lg text-ink">Hi there, {firstName}</p> : null}
         <p
@@ -102,8 +98,8 @@ export function CommandScreen() {
         {!hub.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}
       </div>
 
-      {showTraining ? (
-      <HudPanel code="PRF" eyebrow="Performance" title="Training" className="order-3">
+      {showHealth ? (
+      <HudPanel eyebrow="Training" title="Sessions" className="order-3">
         <div className="grid grid-cols-3 gap-2">
           <Stat label="7d" value={String(brief.training.in7)} />
           <Stat label="28d" value={String(brief.training.in28)} />
@@ -115,7 +111,7 @@ export function CommandScreen() {
           {brief.mass?.waist != null ? ` · waist ${brief.mass.waist.toFixed(1)} in` : ""}
           {brief.mass?.avg7 != null ? ` · 7-day ${brief.mass.avg7.toFixed(1)}` : ""}
         </p>
-        <Link href="/performance" className="mt-4 inline-flex text-[11px] uppercase tracking-[0.2em] text-gold-ink">
+        <Link href="/health?screen=training" className="mt-4 inline-flex text-[11px] uppercase tracking-[0.2em] text-gold-ink">
           Open training
         </Link>
       </HudPanel>

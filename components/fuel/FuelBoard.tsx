@@ -86,11 +86,9 @@ export function FuelBoard() {
   if (!fuel || !view) return <div className="px-4 py-8">{error ? <Notice>{error}</Notice> : null}</div>;
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
+    <div className="flex flex-col gap-4">
       <header>
-        <p className="text-[10px] uppercase tracking-[0.28em] text-gold-ink">FUL · Fuel</p>
-        <h1 className="mt-1 font-display text-3xl tracking-[0.12em] text-ink">Nutrition</h1>
-        <p className="mt-1 text-sm text-ink/60">
+        <p className="text-sm text-ink/60">
           Targets {fuel.targets.calories} kcal · {fuel.targets.protein_g} g protein · America/Chicago
         </p>
         {!fuel.linked ? <p className="mt-2 text-[10px] tracking-[0.16em] text-amber/80">Sample data · saving is off</p> : null}

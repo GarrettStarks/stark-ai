@@ -41,7 +41,7 @@ const AuthContext = createContext<AuthValue>({
   user: null,
   profile: emptyProfile,
   loading: true,
-  enabledModules: ["FUL"],
+  enabledModules: ["HLT"],
   setModuleEnabled: async () => {},
   refresh: async () => {},
 });
@@ -49,8 +49,8 @@ const AuthContext = createContext<AuthValue>({
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [enabledModules, setEnabledModules] = useState<ModuleCode[]>(["FUL"]);
-  const enabledRef = useRef<ModuleCode[]>(["FUL"]);
+  const [enabledModules, setEnabledModules] = useState<ModuleCode[]>(["HLT"]);
+  const enabledRef = useRef<ModuleCode[]>(["HLT"]);
   const userIdRef = useRef<string | null | undefined>(undefined);
   const writeChain = useRef(Promise.resolve());
 

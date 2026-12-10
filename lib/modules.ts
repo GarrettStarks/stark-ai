@@ -7,59 +7,24 @@ export const MODULES = [
     live: true,
   },
   {
-    code: "VTL",
-    name: "Vitals",
-    href: "/vitals",
-    blurb: "Health, sleep, recovery and biometric data",
-    live: false,
-  },
-  {
-    code: "FUL",
-    name: "Fuel",
-    href: "/fuel",
-    blurb: "Nutrition, calories, macros and meal planning",
+    code: "HLT",
+    name: "Health",
+    href: "/health",
+    blurb: "Nutrition, training, and recovery",
     live: true,
   },
   {
-    code: "PRF",
-    name: "Performance",
-    href: "/performance",
-    blurb: "Fitness, workouts and physical improvement",
-    live: true,
-  },
-  {
-    code: "OPS",
-    name: "Operations",
-    href: "/operations",
-    blurb: "Calendar, tasks, projects and responsibilities",
+    code: "PRD",
+    name: "Productivity",
+    href: "/productivity",
+    blurb: "Calendar, tasks, habits, and notes",
     live: false,
   },
   {
-    code: "AST",
-    name: "Assets",
-    href: "/assets",
-    blurb: "Vehicles, equipment, property and maintenance",
-    live: false,
-  },
-  {
-    code: "TRY",
-    name: "Treasury",
-    href: "/treasury",
-    blurb: "Personal finances, spending and net worth",
-    live: false,
-  },
-  {
-    code: "PRT",
-    name: "Protocols",
-    href: "/protocols",
-    blurb: "Habits, routines and recurring automations",
-    live: false,
-  },
-  {
-    code: "INT",
-    name: "Intel",
-    href: "/intel",
-    blurb: "Personal knowledge, documents and research",
+    code: "FIN",
+    name: "Finance",
+    href: "/finance",
+    blurb: "Spending, net worth, and the things you own",
     live: false,
   },
   {
@@ -75,21 +40,28 @@ export type ModuleCode = (typeof MODULES)[number]["code"];
 
 export const NAV_LABELS: Record<string, string> = {
   "/": "Home",
-  "/vitals": "Vitals",
-  "/fuel": "Fuel",
-  "/performance": "Training",
-  "/operations": "Tasks",
-  "/assets": "Assets",
-  "/treasury": "Money",
-  "/protocols": "Habits",
-  "/intel": "Notes",
+  "/health": "Health",
+  "/productivity": "Productivity",
+  "/finance": "Finance",
   "/closet": "Closet",
   "/account": "Account",
 };
 
 const TOGGLEABLE_CODES = new Set<ModuleCode>(MODULES.filter((mod) => mod.code !== "CMD").map((mod) => mod.code));
 
-export const DEFAULT_ENABLED_MODULES: ModuleCode[] = ["FUL"];
+/** Saved menus from the previous module list still open the section they belong to now. */
+const LEGACY_CODES: Record<string, ModuleCode> = {
+  VTL: "HLT",
+  FUL: "HLT",
+  PRF: "HLT",
+  OPS: "PRD",
+  PRT: "PRD",
+  INT: "PRD",
+  AST: "FIN",
+  TRY: "FIN",
+};
+
+export const DEFAULT_ENABLED_MODULES: ModuleCode[] = ["HLT"];
 
 export function navLabel(href: string) {
   const name = NAV_LABELS[href] ?? href;
@@ -113,7 +85,9 @@ export function sanitizeModules(value: unknown): ModuleCode[] {
   if (!Array.isArray(value)) return [];
   const picked = new Set<ModuleCode>();
   for (const item of value) {
-    if (typeof item === "string" && TOGGLEABLE_CODES.has(item as ModuleCode)) picked.add(item as ModuleCode);
+    if (typeof item !== "string") continue;
+    const code = TOGGLEABLE_CODES.has(item as ModuleCode) ? (item as ModuleCode) : LEGACY_CODES[item];
+    if (code && TOGGLEABLE_CODES.has(code)) picked.add(code);
   }
   return toggleableModules()
     .map((mod) => mod.code)

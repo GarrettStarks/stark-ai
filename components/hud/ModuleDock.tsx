@@ -78,57 +78,24 @@ function iconFor(href: string): ReactNode {
           <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" />
         </svg>
       );
-    case "/vitals":
+    case "/health":
       return (
         <svg {...props}>
           <path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z" />
         </svg>
       );
-    case "/fuel":
-      return (
-        <svg {...props}>
-          <path d="M12 3c2 3 5 5.2 5 9a5 5 0 0 1-10 0c0-3.8 3-6 5-9z" />
-        </svg>
-      );
-    case "/performance":
-      return (
-        <svg {...props}>
-          <path d="M4 14h3l2-5 3 9 2-4h6" />
-        </svg>
-      );
-    case "/operations":
+    case "/productivity":
       return (
         <svg {...props}>
           <path d="M8 4h11v16H8z" />
           <path d="M8 8H5m3 4H5m3 4H5" />
         </svg>
       );
-    case "/assets":
-      return (
-        <svg {...props}>
-          <path d="M4 8h16v11H4z" />
-          <path d="M8 8V6h8v2" />
-        </svg>
-      );
-    case "/treasury":
+    case "/finance":
       return (
         <svg {...props}>
           <rect x="3" y="6" width="18" height="12" rx="2" />
           <path d="M3 10h18" />
-        </svg>
-      );
-    case "/protocols":
-      return (
-        <svg {...props}>
-          <path d="M7 7h10v10H7z" />
-          <path d="M9 3h6M9 21h6" />
-        </svg>
-      );
-    case "/intel":
-      return (
-        <svg {...props}>
-          <path d="M6 4h9l3 3v13H6z" />
-          <path d="M15 4v3h3M9 12h6M9 16h4" />
         </svg>
       );
     case "/closet":
