@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ShareField } from "@/components/productivity/ShareField";
@@ -47,6 +47,7 @@ export function ProjectNotebook({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingBlock, setEditingBlock] = useState<string | null>(null);
   const [confirmBlock, setConfirmBlock] = useState<string | null>(null);
   const [adding, setAdding] = useState<BlockKind | null>(null);
   const titleTimer = useRef<number | null>(null);
@@ -192,7 +193,7 @@ export function ProjectNotebook({ id }: { id: string }) {
         value={title}
         onChange={(event) => editTitle(event.target.value)}
         aria-label="Project title"
-        className="w-full bg-transparent font-display text-4xl text-ink outline-none"
+        className="w-full bg-transparent font-display! text-4xl! text-ink outline-none"
       />
       <ShareField
         members={members}
@@ -201,22 +202,6 @@ export function ProjectNotebook({ id }: { id: string }) {
         sharedWith={project.sharedWith}
         onChange={(userId, shared) => void changeShare(userId, shared)}
       />
-      {isOwner ? (
-        <div className="flex gap-4">
-          <button
-            type="button"
-            onClick={() => (confirmDelete ? void removeProject() : setConfirmDelete(true))}
-            className="self-start text-sm text-alert"
-          >
-            {confirmDelete ? "Delete this project?" : "Delete project"}
-          </button>
-          {confirmDelete ? (
-            <button type="button" onClick={() => setConfirmDelete(false)} className="text-sm text-ink/55">
-              Cancel
-            </button>
-          ) : null}
-        </div>
-      ) : null}
       {error ? <p className="text-sm text-alert">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
         {BLOCKS.filter((entry) => entry.kind !== "tasks" || !hasTasks).map((entry) => (
@@ -232,43 +217,78 @@ export function ProjectNotebook({ id }: { id: string }) {
         ))}
       </div>
       {ordered.length === 0 ? <p className="text-sm text-ink/50">Add a heading, note, photos, files, or tasks.</p> : null}
-      <div className="flex flex-col gap-3">
-        {ordered.map((block, index) => (
-          <section key={block.id} className="rounded-2xl border border-line px-4 py-3">
-            <div className="mb-2 flex items-center justify-between gap-3 text-xs text-ink/45">
-              <span>{labelFor(block.kind)}</span>
-              <span className="flex gap-3">
-                <button type="button" disabled={index === 0} onClick={() => void shift(block.id, -1)} className="disabled:opacity-30">
-                  Up
-                </button>
-                <button
-                  type="button"
-                  disabled={index === ordered.length - 1}
-                  onClick={() => void shift(block.id, 1)}
-                  className="disabled:opacity-30"
-                >
-                  Down
-                </button>
-                <button
-                  type="button"
-                  onClick={() => (confirmBlock === block.id ? void removeBlock(block) : setConfirmBlock(block.id))}
-                  className="text-alert"
-                >
-                  {confirmBlock === block.id ? "Remove this?" : "Remove"}
-                </button>
-              </span>
-            </div>
-            <BlockBody
-              block={block}
-              files={files.filter((file) => file.blockId === block.id)}
-              onBody={(body) => setBlocks((current) => current.map((item) => (item.id === block.id ? { ...item, body } : item)))}
-              onError={setError}
-              onFile={(file) => setFiles((current) => [...current, file])}
-              onRemoveFile={(fileId) => setFiles((current) => current.filter((file) => file.id !== fileId))}
-            />
-          </section>
-        ))}
+      <div className="flex flex-col gap-5">
+        {ordered.map((block, index) => {
+          const adjusting = editingBlock === block.id;
+          return (
+            <section key={block.id} className="relative pr-8">
+              <button
+                type="button"
+                aria-label={`Adjust ${labelFor(block.kind).toLowerCase()}`}
+                aria-expanded={adjusting}
+                onClick={() => {
+                  setEditingBlock(adjusting ? null : block.id);
+                  setConfirmBlock(null);
+                }}
+                className={adjusting ? "absolute top-0 right-0 text-ink/55" : "absolute top-0 right-0 text-ink/25 hover:text-ink/55"}
+              >
+                <PencilIcon />
+              </button>
+              {adjusting ? (
+                <div className="mb-2 flex gap-3 text-xs text-ink/55">
+                  <button type="button" disabled={index === 0} onClick={() => void shift(block.id, -1)} className="disabled:opacity-30">
+                    Up
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === ordered.length - 1}
+                    onClick={() => void shift(block.id, 1)}
+                    className="disabled:opacity-30"
+                  >
+                    Down
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (confirmBlock === block.id ? void removeBlock(block) : setConfirmBlock(block.id))}
+                    className="text-alert"
+                  >
+                    {confirmBlock === block.id ? "Remove this?" : "Remove"}
+                  </button>
+                  {confirmBlock === block.id ? (
+                    <button type="button" onClick={() => setConfirmBlock(null)} className="text-ink/45">
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <BlockBody
+                block={block}
+                files={files.filter((file) => file.blockId === block.id)}
+                onBody={(body) => setBlocks((current) => current.map((item) => (item.id === block.id ? { ...item, body } : item)))}
+                onError={setError}
+                onFile={(file) => setFiles((current) => [...current, file])}
+                onRemoveFile={(fileId) => setFiles((current) => current.filter((file) => file.id !== fileId))}
+              />
+            </section>
+          );
+        })}
       </div>
+      {isOwner ? (
+        <div className="mt-8 flex gap-4">
+          <button
+            type="button"
+            onClick={() => (confirmDelete ? void removeProject() : setConfirmDelete(true))}
+            className="self-start text-sm text-alert"
+          >
+            {confirmDelete ? "Delete this project?" : "Delete project"}
+          </button>
+          {confirmDelete ? (
+            <button type="button" onClick={() => setConfirmDelete(false)} className="text-sm text-ink/55">
+              Cancel
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -336,7 +356,7 @@ function HeadingBlock({
       onChange={(event) => edit(event.target.value)}
       placeholder="Heading"
       aria-label="Heading"
-      className="w-full bg-transparent font-display text-2xl text-ink outline-none placeholder:text-ink/30"
+      className="w-full bg-transparent font-display! text-3xl! leading-tight! font-semibold! tracking-tight text-ink outline-none placeholder:text-ink/30"
     />
   );
 }
@@ -352,9 +372,19 @@ function NoteBlock({
 }) {
   const [value, setValue] = useState(block.body);
   const timer = useRef<number | null>(null);
+  const areaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => () => {
     if (timer.current) window.clearTimeout(timer.current);
   }, []);
+
+  useLayoutEffect(() => {
+    const element = areaRef.current;
+    if (!element) return;
+    const line = Number.parseFloat(getComputedStyle(element).lineHeight);
+    const min = (Number.isFinite(line) ? line : 24) * 3;
+    element.style.height = "0px";
+    element.style.height = `${Math.max(min, element.scrollHeight)}px`;
+  }, [value]);
 
   function edit(next: string) {
     const clean = next.slice(0, 20000);
@@ -370,12 +400,13 @@ function NoteBlock({
 
   return (
     <textarea
+      ref={areaRef}
       value={value}
       onChange={(event) => edit(event.target.value)}
       placeholder="Write here"
       aria-label="Note"
-      rows={6}
-      className="w-full resize-y bg-transparent text-base leading-relaxed text-ink outline-none placeholder:text-ink/30"
+      rows={3}
+      className="w-full resize-none overflow-hidden bg-transparent text-base leading-relaxed text-ink outline-none placeholder:text-ink/30"
     />
   );
 }
@@ -513,6 +544,15 @@ function reorder(blocks: ProjectBlock[], id: string, direction: -1 | 1): Project
 
 function labelFor(kind: BlockKind) {
   return BLOCKS.find((entry) => entry.kind === kind)?.label ?? "Block";
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
 }
 
 async function prepareProjectFile(file: File, photos: boolean): Promise<File> {
