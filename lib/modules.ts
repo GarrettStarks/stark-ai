@@ -24,8 +24,8 @@ export const MODULES = [
     code: "FIN",
     name: "Finance",
     href: "/finance",
-    blurb: "Spending, net worth, and the things you own",
-    live: false,
+    blurb: "Net worth, assets, liabilities, and daily value history",
+    live: true,
   },
   {
     code: "CLT",
