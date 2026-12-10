@@ -316,7 +316,7 @@ export function InspoDetail({ id }: { id: string }) {
       <section className="flex flex-col gap-5">
         <h2 className="text-xs uppercase tracking-[0.14em] text-ink/45">Suggestions</h2>
         {products.length === 0 ? (
-          <p className="text-sm text-ink/55">Suggestions show up here after they're found.</p>
+          <p className="text-sm text-ink/55">Suggestions show up here after they&apos;re found.</p>
         ) : (
           suggestionGroups(products).map((group) => (
             <div key={group.label} className="flex flex-col gap-2">
