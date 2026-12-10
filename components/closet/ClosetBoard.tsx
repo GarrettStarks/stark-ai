@@ -2,21 +2,23 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
-import { attachToBundle, closetDateLabel, closetDatePast, listClosetItems, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type Wearer, type WishlistItem } from "@/lib/closet";
+import { attachToBundle, closetDateLabel, closetDatePast, createInspo, listClosetItems, listInspo, listInspoCovers, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type InspoBrief, type Wearer, type WishlistItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
 type View = "card" | "list";
-type Screen = "closet" | "orders" | "returns" | "wishlist";
+type Screen = "closet" | "orders" | "returns" | "wishlist" | "inspo";
 
 const SCREENS: { id: Screen; label: string }[] = [
   { id: "closet", label: "Closet" },
   { id: "orders", label: "Orders" },
   { id: "returns", label: "Returns" },
   { id: "wishlist", label: "Wishlist" },
+  { id: "inspo", label: "Inspo" },
 ];
 
 function onOrder(item: ClosetItem) {
@@ -65,6 +67,12 @@ function ReturnCaption({ item }: { item: ClosetItem }) {
 
 function titleCase(value: string) {
   return value.replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
+}
+
+function defaultWearer(person: PersonFilter | null, displayName: string): Wearer {
+  if (person === "Garrett" || person === "Crystal") return person;
+  const first = displayName.trim().split(/\s+/)[0];
+  return first === "Crystal" ? "Crystal" : "Garrett";
 }
 
 function personFromName(name: string): PersonFilter {
@@ -368,7 +376,136 @@ function matchesFilter(item: ClosetItem, person: PersonFilter, brand: string, ca
   return true;
 }
 
+function InspoList({
+  items,
+  covers,
+  error,
+  drafting,
+  draft,
+  wearer,
+  creating,
+  onDraft,
+  onWearer,
+  onCreate,
+}: {
+  items: InspoBrief[] | null;
+  covers: Map<string, string | null>;
+  error: string | null;
+  drafting: boolean;
+  draft: string;
+  wearer: Wearer;
+  creating: boolean;
+  onDraft: (value: string) => void;
+  onWearer: (value: Wearer) => void;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      {drafting ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onCreate();
+          }}
+          className="flex flex-col gap-3"
+        >
+          <label className="block">
+            <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Description</span>
+            <textarea
+              value={draft}
+              onChange={(event) => onDraft(event.target.value)}
+              rows={4}
+              autoFocus
+              className="w-full rounded-2xl border border-line bg-white px-3 py-3 text-sm text-ink"
+            />
+          </label>
+          <div>
+            <p className="mb-2 text-xs uppercase tracking-[0.14em] text-ink/45">For</p>
+            <div className="grid grid-cols-2 gap-2">
+              {WEARERS.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  disabled={creating}
+                  aria-pressed={wearer === name}
+                  onClick={() => onWearer(name)}
+                  className={cn(
+                    "h-11 rounded-full border text-sm",
+                    wearer === name ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
+                  )}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={creating || !draft.trim()}
+            className="h-12 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+          >
+            {creating ? "Saving…" : "Create"}
+          </button>
+        </form>
+      ) : null}
+      {error ? <p className="text-sm text-alert">{error}</p> : null}
+      {!items ? (
+        <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="py-10 text-sm text-ink/55">Nothing to look for yet.</p>
+      ) : (
+        <InspoRows items={items} covers={covers} />
+      )}
+    </div>
+  );
+}
+
+function InspoRows({ items, covers }: { items: InspoBrief[]; covers: Map<string, string | null> }) {
+  if (!items.some((item) => covers.has(item.id))) {
+    return (
+      <ul className="divide-y divide-line border-y border-line">
+        {items.map((item) => (
+          <li key={item.id}>
+            <InspoText item={item} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {items.map((item) =>
+        covers.has(item.id) ? (
+          <li key={item.id}>
+            <Link href={`/closet/inspo/${item.id}`} className="block">
+              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+                <FramedPhoto src={covers.get(item.id) ?? undefined} />
+              </div>
+              <p className="mt-2 truncate text-sm text-ink">{item.description}</p>
+              {item.belongs_to ? <p className="truncate text-xs text-ink/50">{item.belongs_to}</p> : null}
+            </Link>
+          </li>
+        ) : (
+          <li key={item.id} className="col-span-2 border-b border-line sm:col-span-3">
+            <InspoText item={item} />
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+function InspoText({ item }: { item: InspoBrief }) {
+  return (
+    <Link href={`/closet/inspo/${item.id}`} className="block py-3">
+      {item.belongs_to ? <span className="block text-xs uppercase tracking-[0.14em] text-ink/45">{item.belongs_to}</span> : null}
+      <span className="block truncate text-sm text-ink">{item.description}</span>
+    </Link>
+  );
+}
+
 export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Screen }) {
+  const router = useRouter();
   const { profile, loading: authLoading } = useAuth();
   const [items, setItems] = useState<ClosetItem[] | null>(null);
   const [photos, setPhotos] = useState<Map<string, string>>(new Map());
@@ -393,6 +530,13 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
   const [wishSheet, setWishSheet] = useState<WishlistItem | null>(null);
   const [season, setSeason] = useState("all");
   const [purpose, setPurpose] = useState("all");
+  const [inspo, setInspo] = useState<InspoBrief[] | null>(null);
+  const [inspoCovers, setInspoCovers] = useState<Map<string, string | null>>(new Map());
+  const [inspoError, setInspoError] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [draftWearer, setDraftWearer] = useState<Wearer>("Garrett");
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (authLoading || person !== null) return;
@@ -424,6 +568,22 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
       })
       .catch((err: unknown) => {
         if (!cancel) setWishError(err instanceof Error ? err.message : "Couldn't load the wishlist.");
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancel = false;
+    Promise.all([listInspo(), listInspoCovers()])
+      .then(([next, nextCovers]) => {
+        if (cancel) return;
+        setInspo(next);
+        setInspoCovers(nextCovers);
+      })
+      .catch((err: unknown) => {
+        if (!cancel) setInspoError(err instanceof Error ? err.message : "Couldn't load inspo.");
       });
     return () => {
       cancel = true;
@@ -633,9 +793,24 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
     setScreen(next);
     cancelBundle();
     setWishSheet(null);
+    setDrafting(false);
     const url = next === "closet" ? "/closet" : `/closet?screen=${next}`;
     if (`${window.location.pathname}${window.location.search}` !== url) {
       window.history.replaceState(window.history.state, "", url);
+    }
+  }
+
+  async function createBrief() {
+    setCreating(true);
+    setInspoError(null);
+    try {
+      const created = await createInspo(draft, draftWearer);
+      setDraft("");
+      setDrafting(false);
+      router.push(`/closet/inspo/${created.id}`);
+    } catch (err) {
+      setInspoError(err instanceof Error ? err.message : "Couldn't save that brief.");
+      setCreating(false);
     }
   }
 
@@ -649,7 +824,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           ? "Pieces you're sending back."
           : screen === "wishlist"
             ? "Things you want."
-            : "Clothes, shoes, jewelry, and everything else you already own.";
+            : screen === "inspo"
+              ? "Ideas to look for."
+              : "Clothes, shoes, jewelry, and everything else you already own.";
 
   return (
     <div className={cn("mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 lg:px-8", choosing && "pb-28")}>
@@ -681,8 +858,15 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           ) : (
             <button
               type="button"
-              aria-label="Add item"
-              onClick={() => setCapturing(true)}
+              aria-label={screen === "inspo" ? "Add brief" : "Add item"}
+              onClick={() => {
+                if (screen === "inspo") {
+                  setDraftWearer(defaultWearer(person, profile.displayName));
+                  setDrafting(true);
+                } else {
+                  setCapturing(true);
+                }
+              }}
               className="flex h-10 w-10 shrink-0 items-center justify-center text-ink"
             >
               <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -692,6 +876,7 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           )}
         </div>
       )}
+      {screen === "inspo" ? null : (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">
           {(["all", ...WEARERS] as const).map((value) => (
@@ -714,12 +899,13 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
         </div>
         {choosing ? null : <LayoutToggle view={view} onChange={setView} />}
       </div>
+      )}
       {screen === "wishlist" ? (
         <div className="grid grid-cols-2 gap-2">
           <FilterSelect label="Season" value={season} options={uniqueValues((wishes ?? []).map((item) => item.season))} format={titleCase} onChange={setSeason} />
           <FilterSelect label="Purpose" value={purpose} options={uniqueValues((wishes ?? []).map((item) => item.purpose))} format={titleCase} onChange={setPurpose} />
         </div>
-      ) : (
+      ) : screen === "inspo" ? null : (
         <div className="grid grid-cols-3 gap-2">
           <FilterSelect label="Brand" value={brand} options={brands} onChange={setBrand} />
           <FilterSelect label="Category" value={category} options={categories} onChange={setCategory} />
@@ -727,7 +913,20 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
         </div>
       )}
       {giftError ? <p className="text-sm text-alert">{giftError}</p> : null}
-      {screen === "wishlist" ? (
+      {screen === "inspo" ? (
+        <InspoList
+          items={inspo}
+          covers={inspoCovers}
+          error={inspoError}
+          drafting={drafting}
+          draft={draft}
+          wearer={draftWearer}
+          creating={creating}
+          onDraft={setDraft}
+          onWearer={setDraftWearer}
+          onCreate={() => void createBrief()}
+        />
+      ) : screen === "wishlist" ? (
         <WishlistList
           items={wishes}
           error={wishError}

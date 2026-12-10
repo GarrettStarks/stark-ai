@@ -3,6 +3,7 @@ import { getSupabase } from "@/lib/supabase/browser";
 
 export const CLOSET_BUCKET = "closet-photos";
 export const RETURN_BUCKET = "closet-return-files";
+export const INSPO_BUCKET = "closet-inspo";
 export const WEARERS = ["Garrett", "Crystal"] as const;
 export type Wearer = (typeof WEARERS)[number];
 
@@ -382,6 +383,315 @@ export async function removeWishlistItem(id: string): Promise<void> {
   const deleted = await supabase.from("closet_wishlist").delete().eq("id", id).select("id");
   if (deleted.error) throw new Error(deleted.error.message);
   if (!deleted.data?.length) throw new Error("Couldn't remove that item.");
+}
+
+export type InspoBrief = {
+  id: string;
+  description: string;
+  belongs_to: Wearer | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type InspoFile = {
+  id: string;
+  inspo_id: string;
+  storage_path: string;
+  file_name: string;
+  content_type: string;
+  byte_size: number;
+  created_at: string;
+  url: string | null;
+};
+
+export type InspoLink = {
+  id: string;
+  inspo_id: string;
+  url: string;
+  label: string | null;
+  created_at: string;
+};
+
+export type InspoVote = "up" | "down";
+
+export type InspoProduct = {
+  id: string;
+  inspo_id: string;
+  url: string;
+  name: string | null;
+  image_url: string | null;
+  price: number | null;
+  currency: string;
+  notes: string | null;
+  vote: InspoVote | null;
+  wishlist_item_id: string | null;
+  created_at: string;
+};
+
+const INSPO_COLUMNS = "id, description, belongs_to, created_at, updated_at";
+const INSPO_FILE_COLUMNS = "id, inspo_id, storage_path, file_name, content_type, byte_size, created_at";
+const INSPO_LINK_COLUMNS = "id, inspo_id, url, label, created_at";
+const INSPO_PRODUCT_COLUMNS = "id, inspo_id, url, name, image_url, price, currency, notes, vote, wishlist_item_id, created_at";
+const INSPO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function asWearer(value: unknown): Wearer | null {
+  return value === "Garrett" || value === "Crystal" ? value : null;
+}
+
+function asInspo(row: Record<string, unknown>): InspoBrief {
+  return {
+    id: String(row.id),
+    description: text(row.description) ?? "",
+    belongs_to: asWearer(row.belongs_to),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+function asInspoFile(row: Record<string, unknown>, url: string | null): InspoFile {
+  return {
+    id: String(row.id),
+    inspo_id: String(row.inspo_id),
+    storage_path: String(row.storage_path),
+    file_name: String(row.file_name),
+    content_type: String(row.content_type),
+    byte_size: num(row.byte_size) ?? 0,
+    created_at: String(row.created_at ?? ""),
+    url,
+  };
+}
+
+function asInspoLink(row: Record<string, unknown>): InspoLink {
+  return {
+    id: String(row.id),
+    inspo_id: String(row.inspo_id),
+    url: text(row.url) ?? "",
+    label: text(row.label),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+function asVote(value: unknown): InspoVote | null {
+  return value === "up" || value === "down" ? value : null;
+}
+
+function asInspoProduct(row: Record<string, unknown>): InspoProduct {
+  return {
+    id: String(row.id),
+    inspo_id: String(row.inspo_id),
+    url: text(row.url) ?? "",
+    name: text(row.name),
+    image_url: wishlistLink(text(row.image_url)),
+    price: num(row.price),
+    currency: text(row.currency) ?? "USD",
+    notes: text(row.notes),
+    vote: asVote(row.vote),
+    wishlist_item_id: text(row.wishlist_item_id),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+export async function listInspo(): Promise<InspoBrief[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_inspo").select(INSPO_COLUMNS).order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => asInspo(row as Record<string, unknown>));
+}
+
+export async function listInspoCovers(): Promise<Map<string, string | null>> {
+  const supabase = client();
+  const { data, error } = await supabase
+    .from("closet_inspo_products")
+    .select("inspo_id, image_url, created_at")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  const covers = new Map<string, string | null>();
+  for (const row of data ?? []) {
+    const id = String(row.inspo_id);
+    if (covers.has(id)) continue;
+    covers.set(id, wishlistLink(text(row.image_url)));
+  }
+  return covers;
+}
+
+export async function createInspo(description: string, wearer: Wearer): Promise<InspoBrief> {
+  const next = description.trim();
+  if (!next) throw new Error("Add a description.");
+  if (next.length > 2000) throw new Error("Keep the description under 2,000 characters.");
+  if (!WEARERS.includes(wearer)) throw new Error("Choose Garrett or Crystal.");
+  const supabase = client();
+  const inserted = await supabase.from("closet_inspo").insert({ description: next, belongs_to: wearer }).select(INSPO_COLUMNS).single();
+  if (inserted.error || !inserted.data) throw new Error(inserted.error?.message ?? "Couldn't save that brief.");
+  return asInspo(inserted.data as Record<string, unknown>);
+}
+
+export async function getInspo(id: string): Promise<InspoBrief | null> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_inspo").select(INSPO_COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? asInspo(data as Record<string, unknown>) : null;
+}
+
+export async function saveInspoDescription(id: string, description: string): Promise<void> {
+  const next = description.trim();
+  if (!next) throw new Error("Add a description.");
+  if (next.length > 2000) throw new Error("Keep the description under 2,000 characters.");
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_inspo")
+    .update({ description: next, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that brief.");
+}
+
+export async function saveInspoWearer(id: string, wearer: Wearer): Promise<void> {
+  if (!WEARERS.includes(wearer)) throw new Error("Choose Garrett or Crystal.");
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_inspo")
+    .update({ belongs_to: wearer, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that brief.");
+}
+
+export async function listInspoFiles(inspoId: string): Promise<InspoFile[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_inspo_files").select(INSPO_FILE_COLUMNS).eq("inspo_id", inspoId).order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  const rows = data ?? [];
+  if (rows.length === 0) return [];
+  const signed = await supabase.storage.from(INSPO_BUCKET).createSignedUrls(
+    rows.map((row) => String(row.storage_path)),
+    60 * 60,
+  );
+  const byPath = new Map((signed.data ?? []).filter((row) => row.signedUrl).map((row) => [row.path, row.signedUrl as string]));
+  return rows.map((row) => asInspoFile(row as Record<string, unknown>, byPath.get(String(row.storage_path)) ?? null));
+}
+
+export async function addInspoFile(inspoId: string, file: File): Promise<InspoFile> {
+  const type = file.type === "image/jpg" ? "image/jpeg" : file.type;
+  if (!INSPO_TYPES.has(type)) throw new Error("Use a photo.");
+  if (file.size <= 0 || file.size > 10_485_760) throw new Error("That photo needs to be under 10 MB.");
+  const supabase = client();
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) throw new Error("Sign in required.");
+  const id = crypto.randomUUID();
+  const path = `${inspoId}/${id}`;
+  const uploaded = await supabase.storage.from(INSPO_BUCKET).upload(path, file, { contentType: type });
+  if (uploaded.error) throw new Error(uploaded.error.message);
+  const inserted = await supabase
+    .from("closet_inspo_files")
+    .insert({
+      id,
+      inspo_id: inspoId,
+      storage_path: path,
+      file_name: fileLabel(file.name, type),
+      content_type: type,
+      byte_size: file.size,
+      created_by: userData.user.id,
+    })
+    .select(INSPO_FILE_COLUMNS)
+    .single();
+  if (inserted.error || !inserted.data) {
+    await supabase.storage.from(INSPO_BUCKET).remove([path]);
+    throw new Error(inserted.error?.message ?? "Couldn't save that photo.");
+  }
+  const signed = await supabase.storage.from(INSPO_BUCKET).createSignedUrl(path, 60 * 60);
+  return asInspoFile(inserted.data as Record<string, unknown>, signed.data?.signedUrl ?? null);
+}
+
+export async function removeInspoFile(file: InspoFile): Promise<void> {
+  const supabase = client();
+  const deleted = await supabase.from("closet_inspo_files").delete().eq("id", file.id).select("id");
+  if (deleted.error) throw new Error(deleted.error.message);
+  if (!deleted.data?.length) throw new Error("Couldn't remove that photo.");
+  await supabase.storage.from(INSPO_BUCKET).remove([file.storage_path]);
+}
+
+export async function listInspoLinks(inspoId: string): Promise<InspoLink[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_inspo_links").select(INSPO_LINK_COLUMNS).eq("inspo_id", inspoId).order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => asInspoLink(row as Record<string, unknown>));
+}
+
+export async function addInspoLink(inspoId: string, url: string, label: string): Promise<InspoLink> {
+  const href = wishlistLink(url.trim());
+  if (!href) throw new Error("Use a link that starts with http.");
+  const nextLabel = label.trim();
+  if (nextLabel.length > 80) throw new Error("Keep the label under 80 characters.");
+  const supabase = client();
+  const inserted = await supabase
+    .from("closet_inspo_links")
+    .insert({ inspo_id: inspoId, url: href, label: nextLabel || null })
+    .select(INSPO_LINK_COLUMNS)
+    .single();
+  if (inserted.error || !inserted.data) throw new Error(inserted.error?.message ?? "Couldn't save that link.");
+  return asInspoLink(inserted.data as Record<string, unknown>);
+}
+
+export async function removeInspoLink(id: string): Promise<void> {
+  const supabase = client();
+  const deleted = await supabase.from("closet_inspo_links").delete().eq("id", id).select("id");
+  if (deleted.error) throw new Error(deleted.error.message);
+  if (!deleted.data?.length) throw new Error("Couldn't remove that link.");
+}
+
+export async function listInspoProducts(inspoId: string): Promise<InspoProduct[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_inspo_products").select(INSPO_PRODUCT_COLUMNS).eq("inspo_id", inspoId).order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => asInspoProduct(row as Record<string, unknown>));
+}
+
+export async function setInspoVote(id: string, vote: InspoVote | null): Promise<void> {
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_inspo_products")
+    .update({ vote, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't save that vote.");
+}
+
+export async function addInspoToWishlist(product: InspoProduct, wearer: Wearer): Promise<string> {
+  if (product.wishlist_item_id) return product.wishlist_item_id;
+  const href = wishlistLink(product.url);
+  if (!href) throw new Error("That product link can't be saved.");
+  let host = "Wishlist item";
+  try {
+    host = new URL(href).hostname.replace(/^www\./, "");
+  } catch {
+    host = "Wishlist item";
+  }
+  const supabase = client();
+  const inserted = await supabase
+    .from("closet_wishlist")
+    .insert({
+      name: product.name?.trim() || host,
+      link: href,
+      image_url: product.image_url,
+      price: product.price,
+      currency: /^[A-Za-z]{3}$/.test(product.currency) ? product.currency.toUpperCase() : "USD",
+      belongs_to: wearer,
+      notes: product.notes,
+    })
+    .select("id")
+    .single();
+  if (inserted.error || !inserted.data) throw new Error(inserted.error?.message ?? "Couldn't add that to the wishlist.");
+  const wishlistId = String(inserted.data.id);
+  const updated = await supabase
+    .from("closet_inspo_products")
+    .update({ wishlist_item_id: wishlistId, updated_at: new Date().toISOString() })
+    .eq("id", product.id)
+    .select("id");
+  if (updated.error || !updated.data?.length) throw new Error(updated.error?.message ?? "Couldn't remember that wishlist item.");
+  return wishlistId;
 }
 
 export async function resolvePhoto(value: string | null): Promise<string | null> {

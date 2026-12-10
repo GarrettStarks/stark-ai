@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Closet" };
 
 export default async function ClosetPage({ searchParams }: { searchParams: Promise<{ screen?: string }> }) {
   const { screen } = await searchParams;
-  const initialScreen = screen === "orders" || screen === "returns" || screen === "wishlist" ? screen : "closet";
+  const initialScreen = screen === "orders" || screen === "returns" || screen === "wishlist" || screen === "inspo" ? screen : "closet";
   return (
     <AppShell>
       <ClosetBoard initialScreen={initialScreen} />
