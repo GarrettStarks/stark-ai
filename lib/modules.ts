@@ -17,8 +17,8 @@ export const MODULES = [
     code: "PRD",
     name: "Productivity",
     href: "/productivity",
-    blurb: "Calendar, tasks, habits, and notes",
-    live: false,
+    blurb: "Tasks, projects, and shared notes",
+    live: true,
   },
   {
     code: "FIN",

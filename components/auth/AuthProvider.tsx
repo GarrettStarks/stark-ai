@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { User } from "@supabase/supabase-js";
 import { authError } from "@/lib/auth-path";
 import { enabledModulesFromMetadata, sanitizeModules, type ModuleCode } from "@/lib/modules";
+import { syncProfile } from "@/lib/productivity";
 import { getSupabase } from "@/lib/supabase/browser";
 
 export type Profile = {
@@ -56,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function syncUser(nextUser: User | null) {
     setUser(nextUser);
+    if (nextUser) void syncProfile(nextUser);
     const nextId = nextUser?.id ?? null;
     if (nextId === userIdRef.current) return;
     userIdRef.current = nextId;
