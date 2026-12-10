@@ -42,6 +42,7 @@ export function TaskList({ projectId }: { projectId?: string }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [view, setView] = useState<View>("now");
+  const [includeProjects, setIncludeProjects] = useState(false);
   const [title, setTitle] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,9 +70,16 @@ export function TaskList({ projectId }: { projectId?: string }) {
     };
   }, []);
 
-  const scoped = projectId ? tasks.filter((task) => task.projectId === projectId) : tasks;
+  const scoped = projectId
+    ? tasks.filter((task) => task.projectId === projectId)
+    : includeProjects
+      ? tasks
+      : tasks.filter((task) => !task.projectId);
   const visible = scoped.filter((task) => taskBucket(task, today) === view).sort((a, b) => compareTasks(a, b, view));
   const projectName = new Map(projects.map((project) => [project.id, project.title]));
+  const grouped = !projectId && includeProjects;
+  const loose = grouped ? visible.filter((task) => !task.projectId) : visible;
+  const projectGroups = grouped ? groupByProject(visible.filter((task) => task.projectId), projectName) : [];
 
   function replace(task: Task) {
     setTasks((current) => current.map((item) => (item.id === task.id ? task : item)));
@@ -149,27 +157,67 @@ export function TaskList({ projectId }: { projectId?: string }) {
           Add
         </button>
       </form>
-      <div className="flex gap-5" role="tablist" aria-label="Task views">
-        {VIEWS.map((entry) => (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex gap-5" role="tablist" aria-label="Task views">
+          {VIEWS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              aria-selected={view === entry.id}
+              onClick={() => setView(entry.id)}
+              className={cn("h-9 border-b-2 text-sm", view === entry.id ? "border-gold text-ink" : "border-transparent text-ink/45")}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        {projectId ? null : (
           <button
-            key={entry.id}
             type="button"
-            role="tab"
-            aria-selected={view === entry.id}
-            onClick={() => setView(entry.id)}
-            className={cn("h-9 border-b-2 text-sm", view === entry.id ? "border-gold text-ink" : "border-transparent text-ink/45")}
+            role="switch"
+            aria-checked={includeProjects}
+            onClick={() => setIncludeProjects((on) => !on)}
+            className="flex items-center gap-2 text-sm text-ink/70"
           >
-            {entry.label}
+            Include Projects
+            <span className={cn("relative h-6 w-10 shrink-0 rounded-full transition-colors", includeProjects ? "bg-gold" : "bg-line")}>
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
+                  includeProjects && "translate-x-4",
+                )}
+              />
+            </span>
           </button>
-        ))}
+        )}
       </div>
       {error ? <p className="text-sm text-alert">{error}</p> : null}
       {visible.length === 0 ? <p className="text-sm text-ink/50">{emptyCopy(view)}</p> : null}
       {view === "later" ? (
-        <LaterGroups tasks={visible} projectName={projectName} {...rowProps} />
+        <LaterGroups tasks={loose} projectName={projectName} {...rowProps} />
       ) : (
-        <TaskRows tasks={visible} projectName={projectName} {...rowProps} />
+        <TaskRows tasks={loose} projectName={projectName} {...rowProps} />
       )}
+      {projectGroups.map((group) => (
+        <section key={group.id} className="flex flex-col gap-2">
+          <h3 className="font-display text-xl leading-tight text-ink">
+            {projectName.has(group.id) ? (
+              <Link href={`/productivity/project/${group.id}`} className="text-ink">
+                {group.title}
+              </Link>
+            ) : (
+              group.title
+            )}
+          </h3>
+          {view === "later" ? (
+            <LaterGroups tasks={group.tasks} projectName={new Map()} {...rowProps} />
+          ) : (
+            <TaskRows tasks={group.tasks} projectName={new Map()} {...rowProps} />
+          )}
+        </section>
+      ))}
     </div>
   );
 }
@@ -200,6 +248,7 @@ function LaterGroups({
   tasks: Task[];
   projectName: Map<string, string>;
 } & RowHandlers) {
+  if (!tasks.length) return null;
   const groups = new Map<string, Task[]>();
   for (const task of tasks) {
     const day = task.appearOn ?? "";
@@ -558,6 +607,17 @@ function previewDone(task: Task, done: boolean, today: string): Task {
     };
   }
   return { ...task, completedAt: new Date().toISOString() };
+}
+
+function groupByProject(tasks: Task[], names: Map<string, string>) {
+  const groups = new Map<string, { id: string; title: string; tasks: Task[] }>();
+  for (const task of tasks) {
+    const id = task.projectId ?? "";
+    const current = groups.get(id) ?? { id, title: names.get(id) ?? "Private project", tasks: [] };
+    current.tasks.push(task);
+    groups.set(id, current);
+  }
+  return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }
 
 function compareTasks(a: Task, b: Task, view: View) {
