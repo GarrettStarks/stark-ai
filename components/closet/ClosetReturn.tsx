@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   addDropoffLocation,
@@ -7,21 +8,26 @@ import {
   closetDatePast,
   listDropoffLocations,
   listReturnFiles,
+  listReturnMembers,
   removeReturnFile,
-  saveClosetField,
   saveReturnLocation,
+  saveSharedReturn,
+  separateReturnItem,
   type ClosetItem,
   type ClosetReturnFile,
   type DropoffLocation,
+  type ReturnMember,
 } from "@/lib/closet";
 
 export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (patch: Partial<ClosetItem>) => void }) {
   const [locations, setLocations] = useState<DropoffLocation[]>([]);
   const [files, setFiles] = useState<ClosetReturnFile[]>([]);
   const [notes, setNotes] = useState(item.return_notes ?? "");
+  const [code, setCode] = useState(item.return_code ?? "");
+  const [members, setMembers] = useState<ReturnMember[]>([]);
   const [adding, setAdding] = useState(false);
   const [draftLocation, setDraftLocation] = useState("");
-  const [saving, setSaving] = useState<"date" | "location" | "notes" | "file" | null>(null);
+  const [saving, setSaving] = useState<"date" | "location" | "notes" | "file" | "code" | "separate" | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ClosetReturnFile | null>(null);
@@ -31,6 +37,28 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
   useEffect(() => {
     setNotes(item.return_notes ?? "");
   }, [item.return_notes]);
+
+  useEffect(() => {
+    setCode(item.return_code ?? "");
+  }, [item.return_code]);
+
+  useEffect(() => {
+    if (!item.return_id) {
+      setMembers([]);
+      return;
+    }
+    let cancel = false;
+    listReturnMembers(item.return_id)
+      .then((next) => {
+        if (!cancel) setMembers(next);
+      })
+      .catch(() => {
+        if (!cancel) setMembers([]);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [item.return_id]);
 
   useEffect(() => {
     let cancel = false;
@@ -65,7 +93,7 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
     setSaving("date");
     setError(null);
     try {
-      await saveClosetField(item.id, "return_by", value);
+      await saveSharedReturn(item.id, { return_by: value || null });
       onChange({ return_by: value || null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that date.");
@@ -118,11 +146,45 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
     setSaving("notes");
     setError(null);
     try {
-      await saveClosetField(item.id, "return_notes", next);
+      await saveSharedReturn(item.id, { return_notes: next || null });
       onChange({ return_notes: next || null });
       setNotes(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that note.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function commitCode(value: string) {
+    const next = value.trim().replace(/\s+/g, " ");
+    if (next === (item.return_code ?? "")) {
+      setCode(next);
+      return;
+    }
+    setSaving("code");
+    setError(null);
+    try {
+      await saveSharedReturn(item.id, { code: next });
+      onChange({ return_code: next || null });
+      setCode(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that code.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function separate() {
+    setSaving("separate");
+    setError(null);
+    try {
+      const nextId = await separateReturnItem(item.id);
+      onChange({ return_id: nextId, return_code: null });
+      setCode("");
+      setMembers([{ id: item.id, name: item.name }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't separate that item.");
     } finally {
       setSaving(null);
     }
@@ -165,6 +227,45 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
         <h2 className="text-xs uppercase tracking-[0.14em] text-ink/45">Return</h2>
         <p className="mt-1 text-sm text-ink/60">Deadline, dropoff, and the label or receipt.</p>
       </div>
+      <label className="block">
+        <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Code</span>
+        <input
+          value={code}
+          disabled={saving === "code"}
+          placeholder="Shared return code"
+          onChange={(event) => setCode(event.target.value)}
+          onBlur={(event) => void commitCode(event.currentTarget.value)}
+          className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"
+        />
+      </label>
+      {members.length > 1 ? (
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="text-xs uppercase tracking-[0.14em] text-ink/45">In this return</p>
+            <button
+              type="button"
+              disabled={saving === "separate"}
+              onClick={() => void separate()}
+              className="text-sm text-gold-ink disabled:opacity-40"
+            >
+              {saving === "separate" ? "Separating…" : "Separate"}
+            </button>
+          </div>
+          <ul className="divide-y divide-line border-y border-line">
+            {members.map((member) => (
+              <li key={member.id} className="py-2 text-sm text-ink">
+                {member.id === item.id ? (
+                  member.name
+                ) : (
+                  <Link href={`/closet/${member.id}`} className="text-gold-ink">
+                    {member.name}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <label className="block">
         <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Return by</span>
         <input

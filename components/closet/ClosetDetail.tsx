@@ -163,6 +163,7 @@ export function ClosetDetail({ id }: { id: string }) {
       const moved = new Set(waiting.map((member) => member.id));
       if (moved.has(item.id)) setItem({ ...item, status });
       setPieces((current) => current.map((piece) => (moved.has(piece.id) ? { ...piece, status } : piece)));
+      if (status === "returned") await refreshItem();
     } catch (err) {
       setDecisionError(err instanceof Error ? err.message : "Couldn't update that item.");
     } finally {

@@ -37,6 +37,8 @@ export type ClosetItem = {
   return_location_id: string | null;
   return_location_name: string | null;
   return_notes: string | null;
+  return_id: string | null;
+  return_code: string | null;
   warranty_info: string | null;
   tags: string[];
   status: string;
@@ -55,9 +57,9 @@ export type ClosetItem = {
 };
 
 const COLUMNS =
-  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, photo_crop, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, return_location_id, return_notes, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, quantity, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
+  "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, photo_crop, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, return_location_id, return_notes, return_id, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, quantity, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
 
-const ITEM_SELECT = `${COLUMNS}, return_location:closet_dropoff_locations(name)`;
+const ITEM_SELECT = `${COLUMNS}, return_location:closet_dropoff_locations(name), return_record:closet_returns!closet_items_return_id_fkey(code)`;
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -67,6 +69,12 @@ function num(value: unknown): number | null {
   if (value == null || value === "") return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function embeddedCode(value: unknown): string | null {
+  if (Array.isArray(value)) return embeddedCode(value[0]);
+  if (!value || typeof value !== "object") return null;
+  return text((value as { code?: unknown }).code);
 }
 
 function embeddedName(value: unknown): string | null {
@@ -113,6 +121,8 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     return_location_id: text(row.return_location_id),
     return_location_name: embeddedName(row.return_location),
     return_notes: text(row.return_notes),
+    return_id: text(row.return_id),
+    return_code: embeddedCode(row.return_record),
     warranty_info: text(row.warranty_info),
     tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [],
     status: String(row.status ?? "owned"),
@@ -837,10 +847,119 @@ export async function addDropoffLocation(name: string): Promise<DropoffLocation>
 }
 
 export async function saveReturnLocation(id: string, locationId: string | null): Promise<void> {
+  await saveSharedReturn(id, { return_location_id: locationId });
+}
+
+function returnCode(value: string | null): string | null {
+  const trimmed = (value ?? "").trim().replace(/\s+/g, " ");
+  if (!trimmed) return null;
+  if (trimmed.length > 120) throw new Error("Use a shorter code.");
+  return trimmed;
+}
+
+export async function saveSharedReturn(
+  itemId: string,
+  patch: { return_by?: string | null; return_location_id?: string | null; return_notes?: string | null; code?: string | null },
+): Promise<void> {
   const supabase = client();
-  const updated = await supabase.from("closet_items").update({ return_location_id: locationId }).eq("id", id).select("id");
-  if (updated.error) throw new Error(updated.error.message);
-  if (!updated.data?.length) throw new Error("Couldn't update that item.");
+  const current = await supabase.from("closet_items").select("return_id").eq("id", itemId).maybeSingle();
+  if (current.error) throw new Error(current.error.message);
+  const returnId = text(current.data?.return_id);
+  const itemPatch: { return_by?: string | null; return_location_id?: string | null; return_notes?: string | null } = {};
+  if ("return_by" in patch) itemPatch.return_by = patch.return_by ?? null;
+  if ("return_location_id" in patch) itemPatch.return_location_id = patch.return_location_id ?? null;
+  if ("return_notes" in patch) itemPatch.return_notes = patch.return_notes ?? null;
+  if ("code" in patch) {
+    if (!returnId) throw new Error("This return is not ready yet.");
+    const updated = await supabase
+      .from("closet_returns")
+      .update({ code: returnCode(patch.code ?? null), updated_at: new Date().toISOString() })
+      .eq("id", returnId)
+      .select("id");
+    if (updated.error) throw new Error(updated.error.message);
+    if (!updated.data?.length) throw new Error("Couldn't save that code.");
+  }
+  if (Object.keys(itemPatch).length === 0) return;
+  if (!returnId) {
+    const updated = await supabase.from("closet_items").update(itemPatch).eq("id", itemId).select("id");
+    if (updated.error) throw new Error(updated.error.message);
+    if (!updated.data?.length) throw new Error("Couldn't update that return.");
+    return;
+  }
+  const updatedReturn = await supabase
+    .from("closet_returns")
+    .update({ ...itemPatch, updated_at: new Date().toISOString() })
+    .eq("id", returnId)
+    .select("id");
+  if (updatedReturn.error) throw new Error(updatedReturn.error.message);
+  if (!updatedReturn.data?.length) throw new Error("Couldn't update that return.");
+  const updatedItems = await supabase.from("closet_items").update(itemPatch).eq("return_id", returnId).select("id");
+  if (updatedItems.error) throw new Error(updatedItems.error.message);
+  if (!updatedItems.data?.length) throw new Error("Couldn't update that return.");
+}
+
+export type ReturnMember = { id: string; name: string };
+
+export async function listReturnMembers(returnId: string): Promise<ReturnMember[]> {
+  const supabase = client();
+  const { data, error } = await supabase.from("closet_items").select("id, name").eq("return_id", returnId).order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({ id: String(row.id), name: String(row.name ?? "Item") }));
+}
+
+export async function bundleReturns(masterReturnId: string, itemIds: string[], code: string): Promise<void> {
+  const nextCode = returnCode(code);
+  if (!nextCode) throw new Error("Add the return code.");
+  if (itemIds.length === 0) return;
+  const supabase = client();
+  const master = await supabase.from("closet_returns").select("return_by, return_location_id, return_notes").eq("id", masterReturnId).maybeSingle();
+  if (master.error) throw new Error(master.error.message);
+  if (!master.data) throw new Error("Couldn't find that return.");
+  const coded = await supabase
+    .from("closet_returns")
+    .update({ code: nextCode, updated_at: new Date().toISOString() })
+    .eq("id", masterReturnId)
+    .select("id");
+  if (coded.error) throw new Error(coded.error.message);
+  if (!coded.data?.length) throw new Error("Couldn't save that code.");
+  const moved = await supabase
+    .from("closet_items")
+    .update({
+      return_id: masterReturnId,
+      return_by: master.data.return_by,
+      return_location_id: master.data.return_location_id,
+      return_notes: master.data.return_notes,
+    })
+    .in("id", itemIds)
+    .select("id");
+  if (moved.error) throw new Error(moved.error.message);
+  if ((moved.data?.length ?? 0) !== itemIds.length) throw new Error("Couldn't bundle those returns.");
+}
+
+export async function separateReturnItem(itemId: string): Promise<string> {
+  const supabase = client();
+  const current = await supabase.from("closet_items").select("return_id, return_by, return_location_id, return_notes").eq("id", itemId).maybeSingle();
+  if (current.error) throw new Error(current.error.message);
+  const returnId = text(current.data?.return_id);
+  if (!current.data || !returnId) throw new Error("Couldn't separate that item.");
+  const siblings = await supabase.from("closet_items").select("id").eq("return_id", returnId);
+  if (siblings.error) throw new Error(siblings.error.message);
+  if ((siblings.data?.length ?? 0) < 2) throw new Error("This return has one item.");
+  const created = await supabase
+    .from("closet_returns")
+    .insert({
+      return_by: current.data.return_by,
+      return_location_id: current.data.return_location_id,
+      return_notes: current.data.return_notes,
+    })
+    .select("id")
+    .single();
+  if (created.error || !created.data) throw new Error(created.error?.message ?? "Couldn't separate that item.");
+  const nextId = String(created.data.id);
+  const moved = await supabase.from("closet_items").update({ return_id: nextId }).eq("id", itemId).select("id");
+  if (moved.error) throw new Error(moved.error.message);
+  if (!moved.data?.length) throw new Error("Couldn't separate that item.");
+  return nextId;
 }
 
 const RETURN_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);

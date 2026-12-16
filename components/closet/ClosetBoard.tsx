@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
-import { attachToBundle, closetDateLabel, closetDatePast, createInspo, listClosetItems, listInspo, listInspoCovers, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type InspoBrief, type Wearer, type WishlistItem } from "@/lib/closet";
+import { attachToBundle, bundleReturns, closetDateLabel, closetDatePast, createInspo, listClosetItems, listInspo, listInspoCovers, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type InspoBrief, type Wearer, type WishlistItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
@@ -51,6 +51,72 @@ function ReturnCaption({ item }: { item: ClosetItem }) {
   const late = closetDatePast(item.return_by);
   const lead = [item.belongs_to, item.return_location_name].filter(Boolean).join(" · ");
   const hidden = item.gift_hidden;
+  return (
+    <p className="truncate text-xs text-ink/50">
+      {lead}
+      {due ? (
+        <>
+          {lead ? " · " : null}
+          <span className={late ? "text-alert" : undefined}>Return by {due}</span>
+        </>
+      ) : null}
+      {hidden ? <span className="text-alert">{lead || due ? " · Hidden" : "Hidden"}</span> : null}
+    </p>
+  );
+}
+
+type ReturnGroup = { id: string; items: ClosetItem[] };
+
+function groupLocation(group: ReturnGroup) {
+  return group.items.find((item) => item.return_location_name)?.return_location_name ?? "";
+}
+
+function groupStores(group: ReturnGroup) {
+  return [...new Set(group.items.map((item) => item.retailer).filter((value): value is string => Boolean(value)))].join(", ");
+}
+
+function returnTitle(group: ReturnGroup) {
+  if (group.items.length === 1) return group.items[0].name;
+  return group.items[0].return_code || `${group.items.length} items`;
+}
+
+function returnGroups(
+  items: ClosetItem[],
+  person: PersonFilter,
+  brand: string,
+  category: string,
+  tag: string,
+  masterId: string | null,
+): ReturnGroup[] {
+  const map = new Map<string, ClosetItem[]>();
+  for (const item of items) {
+    if (item.status !== "returned") continue;
+    const id = item.return_id ?? item.id;
+    const group = map.get(id) ?? [];
+    group.push(item);
+    map.set(id, group);
+  }
+  return [...map.entries()]
+    .map(([id, members]) => ({ id, items: [...members].sort((a, b) => a.name.localeCompare(b.name)) }))
+    .filter((group) => masterId === group.id || group.items.some((item) => matchesFilter(item, person, brand, category, tag)))
+    .sort((a, b) => {
+      const an = groupLocation(a);
+      const bn = groupLocation(b);
+      if (!an && bn) return 1;
+      if (an && !bn) return -1;
+      const byLocation = an.localeCompare(bn, undefined, { sensitivity: "base" });
+      if (byLocation) return byLocation;
+      return returnTitle(a).localeCompare(returnTitle(b));
+    });
+}
+
+function ReturnListCaption({ group }: { group: ReturnGroup }) {
+  const dated = group.items.find((item) => item.return_by) ?? group.items[0];
+  const due = closetDateLabel(dated.return_by);
+  const late = closetDatePast(dated.return_by);
+  const people = [...new Set(group.items.map((item) => item.belongs_to).filter(Boolean))].join(", ");
+  const lead = [groupStores(group), people, groupLocation(group), dated.return_code].filter(Boolean).join(" · ");
+  const hidden = group.items.some((item) => item.gift_hidden);
   return (
     <p className="truncate text-xs text-ink/50">
       {lead}
@@ -242,7 +308,7 @@ function ActionSheet({
   hidden: boolean;
   onClose: () => void;
   onBundle?: () => void;
-  onHide: () => void;
+  onHide?: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end">
@@ -255,9 +321,11 @@ function ActionSheet({
             Bundle
           </button>
         ) : null}
-        <button type="button" onClick={onHide} className={cn("flex h-12 w-full items-center text-left text-base text-ink", onBundle ? "" : "mt-1")}>
-          {hidden ? "Show" : "Hide"}
-        </button>
+        {onHide ? (
+          <button type="button" onClick={onHide} className={cn("flex h-12 w-full items-center text-left text-base text-ink", onBundle ? "" : "mt-1")}>
+            {hidden ? "Show" : "Hide"}
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -537,6 +605,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
   const [draft, setDraft] = useState("");
   const [draftWearer, setDraftWearer] = useState<Wearer>("Garrett");
   const [creating, setCreating] = useState(false);
+  const [returnMasterId, setReturnMasterId] = useState<string | null>(null);
+  const [returnCode, setReturnCode] = useState("");
+  const [returnSheetId, setReturnSheetId] = useState<string | null>(null);
 
   useEffect(() => {
     if (authLoading || person !== null) return;
@@ -792,6 +863,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
   function openScreen(next: Screen) {
     setScreen(next);
     cancelBundle();
+    setReturnMasterId(null);
+    setReturnCode("");
+    setReturnSheetId(null);
     setWishSheet(null);
     setDrafting(false);
     const url = next === "closet" ? "/closet" : `/closet?screen=${next}`;
@@ -814,10 +888,63 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
     }
   }
 
-  const choosing = bundleMasterId !== null;
+  function startReturnBundle() {
+    if (!returnSheet) return;
+    setBundleMasterId(null);
+    setReturnMasterId(returnSheet.id);
+    setReturnCode(returnSheet.items[0]?.return_code ?? "");
+    setSelected(new Set());
+    setBundleError(null);
+    setView("card");
+    setReturnSheetId(null);
+  }
+
+  async function attachReturns() {
+    if (!returnMasterId || selected.size === 0 || !returnCode.trim()) return;
+    const master = groups.find((group) => group.id === returnMasterId);
+    if (!master) return;
+    const itemIds = groups.filter((group) => selected.has(group.id)).flatMap((group) => group.items.map((item) => item.id));
+    setAttaching(true);
+    setBundleError(null);
+    try {
+      await bundleReturns(returnMasterId, itemIds, returnCode);
+      const code = returnCode.trim().replace(/\s+/g, " ");
+      const moved = new Set(itemIds);
+      const lead = master.items[0];
+      setItems(
+        (current) =>
+          current?.map((item) => {
+            if (item.return_id === returnMasterId) return { ...item, return_code: code };
+            if (!moved.has(item.id)) return item;
+            return {
+              ...item,
+              return_id: returnMasterId,
+              return_code: code,
+              return_by: lead.return_by,
+              return_location_id: lead.return_location_id,
+              return_location_name: lead.return_location_name,
+              return_notes: lead.return_notes,
+            };
+          }) ?? current,
+      );
+      setReturnMasterId(null);
+      setReturnCode("");
+      setSelected(new Set());
+    } catch (err) {
+      setBundleError(err instanceof Error ? err.message : "Couldn't bundle those returns.");
+    } finally {
+      setAttaching(false);
+    }
+  }
+
+  const choosing = bundleMasterId !== null || returnMasterId !== null;
+  const groups = returnGroups(items, person, brand, category, tag, returnMasterId);
+  const returnSheet = groups.find((group) => group.id === returnSheetId) ?? null;
   const blurb =
-    choosing
+    bundleMasterId
       ? "Choose the other colors and pieces."
+      : returnMasterId
+        ? "Choose the other returns that share this code."
       : screen === "orders"
         ? "Pieces on the way. Keep one to add it to the closet."
         : screen === "returns"
@@ -936,14 +1063,70 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           purpose={purpose}
           onActions={setWishSheet}
         />
+      ) : screen === "returns" ? (
+        groups.length === 0 ? (
+          <p className="py-10 text-sm text-ink/55">{screenCount === 0 ? "Nothing to return." : "Nothing in this filter."}</p>
+        ) : view === "card" || returnMasterId ? (
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {groups.map((group) => {
+              const lead = group.items[0];
+              const body = (
+                <>
+                  <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+                    <FramedPhoto src={photos.get(lead.id)} crop={lead.photo_crop} />
+                  </div>
+                  <p className="mt-2 truncate text-sm text-ink">{returnTitle(group)}</p>
+                  {group.items.length > 1 ? <p className="truncate text-xs text-ink/55">{group.items.map((item) => item.name).join(", ")}</p> : null}
+                  <ReturnCaption item={lead} />
+                </>
+              );
+              const locked = group.id === returnMasterId;
+              const checked = locked || selected.has(group.id);
+              return (
+                <li key={group.id} className="relative">
+                  {returnMasterId ? (
+                    <SelectCircle
+                      checked={checked}
+                      locked={locked}
+                      label={locked ? "This return" : checked ? `Remove ${returnTitle(group)}` : `Add ${returnTitle(group)}`}
+                      onClick={locked ? undefined : () => toggleSelected(group.id)}
+                    />
+                  ) : (
+                    <SelectCircle checked={false} label={`Bundle ${returnTitle(group)}`} onClick={() => setReturnSheetId(group.id)} />
+                  )}
+                  {returnMasterId ? <div>{body}</div> : <Link href={`/closet/${lead.id}`} className="block">{body}</Link>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <ul className="divide-y divide-line border-y border-line">
+            {groups.map((group) => {
+              const lead = group.items[0];
+              return (
+                <li key={group.id} className="relative">
+                  <SelectCircle checked={false} label={`Bundle ${returnTitle(group)}`} onClick={() => setReturnSheetId(group.id)} />
+                  <Link href={`/closet/${lead.id}`} className="flex items-center gap-3 py-3 pr-8">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                      <FramedPhoto src={photos.get(lead.id)} crop={lead.photo_crop} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-ink">{returnTitle(group)}</p>
+                      {group.items.length > 1 ? <p className="truncate text-xs text-ink/55">{group.items.map((item) => item.name).join(", ")}</p> : null}
+                      <ReturnListCaption group={group} />
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )
       ) : shown.length === 0 ? (
         <p className="py-10 text-sm text-ink/55">
           {screenCount === 0
             ? screen === "orders"
               ? "Nothing on order."
-              : screen === "returns"
-                ? "Nothing to return."
-                : "Nothing here yet. Add the first photo."
+              : "Nothing here yet. Add the first photo."
             : "Nothing in this filter."}
         </p>
       ) : view === "card" || choosing ? (
@@ -1006,38 +1189,78 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           onHide={hideSheetItem}
         />
       ) : null}
+      {returnSheet ? (
+        <ActionSheet
+          name={returnTitle(returnSheet)}
+          hidden={false}
+          onClose={() => setReturnSheetId(null)}
+          onBundle={startReturnBundle}
+        />
+      ) : null}
       {choosing ? (
         <div className="dock-above fixed inset-x-0 z-50 border-t border-line bg-white px-4 py-3 lg:left-[12.5rem]">
           {bundleError || giftError ? (
             <p className="mx-auto mb-2 max-w-5xl text-sm text-alert">{bundleError || giftError}</p>
           ) : null}
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-            <button type="button" onClick={cancelBundle} className="text-sm text-gold-ink">
-              Cancel
-            </button>
-            <div className="flex gap-2">
+          {returnMasterId ? (
+            <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
               <button
                 type="button"
-                disabled={!profile.id || hidingId !== null}
                 onClick={() => {
-                  const master = items.find((item) => item.id === bundleMasterId);
-                  if (!master) return;
-                  void hideItems([master, ...items.filter((item) => selected.has(item.id))], !master.gift_hidden);
+                  setReturnMasterId(null);
+                  setReturnCode("");
+                  setSelected(new Set());
+                  setBundleError(null);
                 }}
-                className="h-11 rounded-full border border-line bg-white px-5 text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+                className="text-sm text-gold-ink"
               >
-                {items.find((item) => item.id === bundleMasterId)?.gift_hidden ? "Show" : "Hide"}
+                Cancel
               </button>
+              <input
+                value={returnCode}
+                onChange={(event) => setReturnCode(event.target.value)}
+                placeholder="Return code"
+                aria-label="Return code"
+                className="h-11 min-w-0 flex-1 rounded-full border border-line bg-white px-4 text-sm text-ink"
+              />
               <button
                 type="button"
-                disabled={selected.size === 0 || attaching}
-                onClick={() => void attach()}
+                disabled={selected.size === 0 || attaching || !returnCode.trim()}
+                onClick={() => void attachReturns()}
                 className="h-11 rounded-full bg-gold px-5 text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
               >
-                {attaching ? "Attaching…" : selected.size === 0 ? "Attach" : `Attach ${selected.size}`}
+                {attaching ? "Bundling…" : "Bundle"}
               </button>
             </div>
-          </div>
+          ) : (
+            <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+              <button type="button" onClick={cancelBundle} className="text-sm text-gold-ink">
+                Cancel
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={!profile.id || hidingId !== null}
+                  onClick={() => {
+                    const master = items.find((item) => item.id === bundleMasterId);
+                    if (!master) return;
+                    void hideItems([master, ...items.filter((item) => selected.has(item.id))], !master.gift_hidden);
+                  }}
+                  className="h-11 rounded-full border border-line bg-white px-5 text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+                >
+                  {items.find((item) => item.id === bundleMasterId)?.gift_hidden ? "Show" : "Hide"}
+                </button>
+                <button
+                  type="button"
+                  disabled={selected.size === 0 || attaching}
+                  onClick={() => void attach()}
+                  className="h-11 rounded-full bg-gold px-5 text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
+                >
+                  {attaching ? "Attaching…" : selected.size === 0 ? "Attach" : `Attach ${selected.size}`}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : null}
     </div>
