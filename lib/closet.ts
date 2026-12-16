@@ -397,6 +397,7 @@ export async function removeWishlistItem(id: string): Promise<void> {
 
 export type InspoBrief = {
   id: string;
+  title: string;
   description: string;
   belongs_to: Wearer | null;
   created_at: string;
@@ -434,14 +435,15 @@ export type InspoProduct = {
   currency: string;
   notes: string | null;
   vote: InspoVote | null;
+  vote_note: string | null;
   wishlist_item_id: string | null;
   created_at: string;
 };
 
-const INSPO_COLUMNS = "id, description, belongs_to, created_at, updated_at";
+const INSPO_COLUMNS = "id, title, description, belongs_to, created_at, updated_at";
 const INSPO_FILE_COLUMNS = "id, inspo_id, storage_path, file_name, content_type, byte_size, created_at";
 const INSPO_LINK_COLUMNS = "id, inspo_id, url, label, created_at";
-const INSPO_PRODUCT_COLUMNS = "id, inspo_id, url, name, image_url, price, currency, notes, vote, wishlist_item_id, created_at";
+const INSPO_PRODUCT_COLUMNS = "id, inspo_id, url, name, image_url, price, currency, notes, vote, vote_note, wishlist_item_id, created_at";
 const INSPO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 function asWearer(value: unknown): Wearer | null {
@@ -451,6 +453,7 @@ function asWearer(value: unknown): Wearer | null {
 function asInspo(row: Record<string, unknown>): InspoBrief {
   return {
     id: String(row.id),
+    title: text(row.title) ?? "",
     description: text(row.description) ?? "",
     belongs_to: asWearer(row.belongs_to),
     created_at: String(row.created_at ?? ""),
@@ -496,6 +499,7 @@ function asInspoProduct(row: Record<string, unknown>): InspoProduct {
     currency: text(row.currency) ?? "USD",
     notes: text(row.notes),
     vote: asVote(row.vote),
+    vote_note: text(row.vote_note),
     wishlist_item_id: text(row.wishlist_item_id),
     created_at: String(row.created_at ?? ""),
   };
@@ -508,29 +512,56 @@ export async function listInspo(): Promise<InspoBrief[]> {
   return (data ?? []).map((row) => asInspo(row as Record<string, unknown>));
 }
 
-export async function listInspoCovers(): Promise<Map<string, string | null>> {
-  const supabase = client();
-  const { data, error } = await supabase
-    .from("closet_inspo_products")
-    .select("inspo_id, image_url, created_at")
-    .order("created_at", { ascending: true });
-  if (error) throw new Error(error.message);
-  const covers = new Map<string, string | null>();
-  for (const row of data ?? []) {
-    const id = String(row.inspo_id);
-    if (covers.has(id)) continue;
-    covers.set(id, wishlistLink(text(row.image_url)));
+type InspoCoverCandidate = {
+  id: string;
+  inspoId: string;
+  imageUrl: string | null;
+  vote: InspoVote | null;
+  createdAt: string;
+};
+
+export function chooseInspoCovers(rows: InspoCoverCandidate[]): Map<string, string> {
+  const ordered = [...rows].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const covers = new Map<string, string>();
+  for (const row of ordered) {
+    if (row.vote === "down" || !row.imageUrl || covers.has(row.inspoId)) continue;
+    covers.set(row.inspoId, row.imageUrl);
   }
   return covers;
 }
 
-export async function createInspo(description: string, wearer: Wearer): Promise<InspoBrief> {
+export async function listInspoCovers(): Promise<Map<string, string>> {
+  const supabase = client();
+  const { data, error } = await supabase
+    .from("closet_inspo_products")
+    .select("id, inspo_id, image_url, vote, created_at")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return chooseInspoCovers(
+    (data ?? []).map((row) => ({
+      id: String(row.id),
+      inspoId: String(row.inspo_id),
+      imageUrl: wishlistLink(text(row.image_url)),
+      vote: asVote(row.vote),
+      createdAt: String(row.created_at ?? ""),
+    })),
+  );
+}
+
+export async function createInspo(title: string, description: string, wearer: Wearer): Promise<InspoBrief> {
+  const nextTitle = title.trim();
+  if (!nextTitle) throw new Error("Add a title.");
+  if (nextTitle.length > 160) throw new Error("Keep the title under 160 characters.");
   const next = description.trim();
   if (!next) throw new Error("Add a description.");
   if (next.length > 2000) throw new Error("Keep the description under 2,000 characters.");
   if (!WEARERS.includes(wearer)) throw new Error("Choose Garrett or Crystal.");
   const supabase = client();
-  const inserted = await supabase.from("closet_inspo").insert({ description: next, belongs_to: wearer }).select(INSPO_COLUMNS).single();
+  const inserted = await supabase
+    .from("closet_inspo")
+    .insert({ title: nextTitle, description: next, belongs_to: wearer })
+    .select(INSPO_COLUMNS)
+    .single();
   if (inserted.error || !inserted.data) throw new Error(inserted.error?.message ?? "Couldn't save that brief.");
   return asInspo(inserted.data as Record<string, unknown>);
 }
@@ -540,6 +571,20 @@ export async function getInspo(id: string): Promise<InspoBrief | null> {
   const { data, error } = await supabase.from("closet_inspo").select(INSPO_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? asInspo(data as Record<string, unknown>) : null;
+}
+
+export async function saveInspoTitle(id: string, title: string): Promise<void> {
+  const next = title.trim();
+  if (!next) throw new Error("Add a title.");
+  if (next.length > 160) throw new Error("Keep the title under 160 characters.");
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_inspo")
+    .update({ title: next, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that brief.");
 }
 
 export async function saveInspoDescription(id: string, description: string): Promise<void> {
@@ -667,6 +712,19 @@ export async function setInspoVote(id: string, vote: InspoVote | null): Promise<
     .select("id");
   if (updated.error) throw new Error(updated.error.message);
   if (!updated.data?.length) throw new Error("Couldn't save that vote.");
+}
+
+export async function saveInspoVoteNote(id: string, note: string): Promise<void> {
+  const next = note.trim();
+  if (next.length > 2000) throw new Error("Keep the note under 2,000 characters.");
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_inspo_products")
+    .update({ vote_note: next || null, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't save that note.");
 }
 
 export async function addInspoToWishlist(product: InspoProduct, wearer: Wearer): Promise<string> {

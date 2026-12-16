@@ -15,6 +15,8 @@ import {
   removeInspoFile,
   removeInspoLink,
   saveInspoDescription,
+  saveInspoTitle,
+  saveInspoVoteNote,
   saveInspoWearer,
   setInspoVote,
   WEARERS,
@@ -32,6 +34,7 @@ const PERSON_KEY = "closet-person";
 export function InspoDetail({ id }: { id: string }) {
   const { profile } = useAuth();
   const [brief, setBrief] = useState<InspoBrief | null>(null);
+  const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<InspoFile[]>([]);
   const [links, setLinks] = useState<InspoLink[]>([]);
@@ -40,7 +43,7 @@ export function InspoDetail({ id }: { id: string }) {
   const [missing, setMissing] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkLabel, setLinkLabel] = useState("");
-  const [saving, setSaving] = useState<"description" | "photo" | "link" | "person" | null>(null);
+  const [saving, setSaving] = useState<"title" | "description" | "photo" | "link" | "person" | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const photoRef = useRef<HTMLInputElement>(null);
@@ -59,6 +62,7 @@ export function InspoDetail({ id }: { id: string }) {
           return;
         }
         setBrief(next);
+        setTitle(next.title);
         setDescription(next.description);
         setFiles(nextFiles);
         setLinks(nextLinks);
@@ -71,6 +75,26 @@ export function InspoDetail({ id }: { id: string }) {
       cancel = true;
     };
   }, [id]);
+
+  async function commitTitle(value: string) {
+    if (!brief) return;
+    const next = value.trim();
+    if (next === brief.title) {
+      setTitle(next);
+      return;
+    }
+    setSaving("title");
+    setError(null);
+    try {
+      await saveInspoTitle(brief.id, next);
+      setBrief({ ...brief, title: next });
+      setTitle(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that title.");
+    } finally {
+      setSaving(null);
+    }
+  }
 
   async function commitDescription(value: string) {
     if (!brief) return;
@@ -185,6 +209,16 @@ export function InspoDetail({ id }: { id: string }) {
       <Link href="/closet?screen=inspo" className="self-start text-sm text-gold-ink">
         Inspo
       </Link>
+      <label className="block">
+        <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Title</span>
+        <input
+          value={title}
+          disabled={saving === "title"}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={(event) => void commitTitle(event.currentTarget.value)}
+          className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"
+        />
+      </label>
       <label className="block">
         <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Description</span>
         <textarea
@@ -331,6 +365,9 @@ export function InspoDetail({ id }: { id: string }) {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-ink">{product.name || productHost(product.url)}</span>
                         <span className="mt-1 block truncate text-xs text-ink/50">{product.url}</span>
+                        {product.vote && product.vote_note ? (
+                          <span className="mt-1 block truncate text-xs text-ink/70">{product.vote_note}</span>
+                        ) : null}
                       </span>
                       {product.vote ? <ThumbMark up={product.vote === "up"} /> : null}
                     </button>
@@ -349,7 +386,7 @@ export function InspoDetail({ id }: { id: string }) {
           userId={profile.id}
           displayName={profile.displayName}
           onClose={() => setOpenId(null)}
-          onChange={(next) => setProducts((current) => current.map((row) => (row.id === next.id ? next : row)))}
+          onChange={(patch) => setProducts((current) => current.map((row) => (row.id === patch.id ? { ...row, ...patch } : row)))}
         />
       ) : null}
     </div>
@@ -369,12 +406,17 @@ function ProductCard({
   userId: string | null;
   displayName: string;
   onClose: () => void;
-  onChange: (product: InspoProduct) => void;
+  onChange: (patch: Partial<InspoProduct> & { id: string }) => void;
 }) {
   const choice = assigned ? { wearer: assigned, ask: false } : wearerChoice(userId, displayName);
   const [wearer, setWearer] = useState<Wearer>(choice.wearer);
-  const [busy, setBusy] = useState<"vote" | "wishlist" | null>(null);
+  const [note, setNote] = useState(product.vote_note ?? "");
+  const [busy, setBusy] = useState<"vote" | "wishlist" | "note" | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNote(product.vote_note ?? "");
+  }, [product.vote_note]);
 
   async function vote(next: InspoVote) {
     const value = product.vote === next ? null : next;
@@ -382,9 +424,29 @@ function ProductCard({
     setError(null);
     try {
       await setInspoVote(product.id, value);
-      onChange({ ...product, vote: value });
+      onChange({ id: product.id, vote: value });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that vote.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function commitNote(value: string) {
+    if (!product.vote) return;
+    const next = value.trim();
+    if (next === (product.vote_note ?? "")) {
+      setNote(next);
+      return;
+    }
+    setBusy("note");
+    setError(null);
+    try {
+      await saveInspoVoteNote(product.id, next);
+      setNote(next);
+      onChange({ id: product.id, vote_note: next || null });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that note.");
     } finally {
       setBusy(null);
     }
@@ -396,7 +458,7 @@ function ProductCard({
     setError(null);
     try {
       const wishlistId = await addInspoToWishlist(product, wearer);
-      onChange({ ...product, wishlist_item_id: wishlistId });
+      onChange({ id: product.id, wishlist_item_id: wishlistId });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't add that to the wishlist.");
     } finally {
@@ -435,6 +497,20 @@ function ProductCard({
             <ThumbButton pressed={product.vote === "up"} disabled={busy !== null} label="Thumbs up" onClick={() => void vote("up")} up />
             <ThumbButton pressed={product.vote === "down"} disabled={busy !== null} label="Thumbs down" onClick={() => void vote("down")} />
           </div>
+          {product.vote ? (
+            <label className="block">
+              <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Why</span>
+              <textarea
+                value={note}
+                disabled={busy === "note"}
+                onChange={(event) => setNote(event.target.value)}
+                onBlur={(event) => void commitNote(event.currentTarget.value)}
+                rows={3}
+                placeholder="Add a note"
+                className="w-full rounded-2xl border border-line bg-white px-3 py-3 text-sm text-ink"
+              />
+            </label>
+          ) : null}
           {choice.ask ? (
             <div className="grid grid-cols-2 gap-2">
               {WEARERS.map((name) => (
