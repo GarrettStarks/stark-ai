@@ -135,6 +135,7 @@ export function OutfitGenerator({
   async function logWear() {
     const current = outfitRef.current;
     if (!current) return;
+    const token = runId.current;
     setBusy("wear");
     setError(null);
     const day = chicagoToday();
@@ -149,25 +150,27 @@ export function OutfitGenerator({
         saved.push({ id: piece.item.id, wear_count, last_worn_date: day });
       }
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "Couldn't log that wear.");
+      if (mounted.current && token === runId.current) setError(err instanceof Error ? err.message : "Couldn't log that wear.");
     } finally {
       if (saved.length > 0) onWorn(saved);
-      if (mounted.current && saved.length > 0) {
-        const byId = new Map(saved.map((row) => [row.id, row]));
-        setOutfit((latest) =>
-          latest
-            ? {
-                ...latest,
-                pieces: latest.pieces.map((piece) => {
-                  const next = byId.get(piece.item.id);
-                  return next ? { ...piece, item: { ...piece.item, wear_count: next.wear_count, last_worn_date: next.last_worn_date } } : piece;
-                }),
-              }
-            : latest,
-        );
-        setLoggedIds(done);
+      if (mounted.current && token === runId.current) {
+        if (saved.length > 0) {
+          const byId = new Map(saved.map((row) => [row.id, row]));
+          setOutfit((latest) =>
+            latest
+              ? {
+                  ...latest,
+                  pieces: latest.pieces.map((piece) => {
+                    const next = byId.get(piece.item.id);
+                    return next ? { ...piece, item: { ...piece.item, wear_count: next.wear_count, last_worn_date: next.last_worn_date } } : piece;
+                  }),
+                }
+              : latest,
+          );
+          setLoggedIds(done);
+        }
+        setBusy(null);
       }
-      if (mounted.current) setBusy(null);
     }
   }
 

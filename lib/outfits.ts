@@ -383,6 +383,47 @@ function sameStyle(a: ClosetItem, b: ClosetItem): boolean {
   return Boolean(left && right && left === right);
 }
 
+const DRESS_LEAD_IN = new Set([
+  "please",
+  "just",
+  "lets",
+  "let's",
+  "dont",
+  "don't",
+  "to",
+  "and",
+  "or",
+  "but",
+  "so",
+  "then",
+  "also",
+  "always",
+  "never",
+  "how",
+  "when",
+  "before",
+  "after",
+  "while",
+  "gonna",
+  "going",
+  "need",
+  "needs",
+  "needed",
+  "want",
+  "wants",
+  "wanted",
+  "have",
+  "has",
+  "had",
+  "should",
+  "must",
+  "can",
+  "could",
+  "will",
+  "would",
+  "gotta",
+]);
+
 function mentionsDress(brief: string): boolean {
   const garment = brief
     .replace(/\bdress shirts?\b/gi, " ")
@@ -390,18 +431,18 @@ function mentionsDress(brief: string): boolean {
     .replace(/\bdress codes?\b/gi, " ")
     .replace(/\bdress(?:ed|ing)\b/gi, " ")
     .replace(/\bdress\s+(?:up|warm|down)\b/gi, " ")
-    .replace(/(^|[^a-z])dress\s+for\b/gi, (match, prefix: string, offset: number, source: string) =>
-      nounBefore(source.slice(0, offset + prefix.length)) ? match : `${prefix} `,
-    );
+    .replace(/\bdress\s+for\b/gi, (match, offset: number, source: string) => (wordBefore(source.slice(0, offset)) ? match : " "));
   return /\b(dress(?:es)?|jumpsuits?|rompers?|gowns?|playsuits?)\b/i.test(garment);
 }
 
-function nounBefore(before: string): boolean {
-  return /\b(a|an|the|my|this|that|silk|cotton|linen|wool|black|white|navy|blue|red|green|pink|gold|little|cocktail|evening|summer|midi|maxi|mini|wedding|slip)\s+$/i.test(before);
+function wordBefore(before: string): boolean {
+  const word = before.trim().match(/[a-z0-9']+$/i)?.[0]?.toLowerCase();
+  return Boolean(word && !DRESS_LEAD_IN.has(word));
 }
 
 function mentionsSeparates(brief: string): boolean {
-  return /\b(shirts?|tees?|t-shirts?|blouses?|pants|jeans|trousers|chinos?|skirts?|shorts)\b/i.test(brief);
+  const text = brief.replace(/\bshirts?\s+dress(?:es)?\b/gi, " ");
+  return /\b(shirts?|tees?|t-shirts?|blouses?|pants|jeans|trousers|chinos?|skirts?|shorts)\b/i.test(text);
 }
 
 function wantsOuter(brief: string): boolean {
