@@ -598,7 +598,7 @@ function InspoText({ item }: { item: InspoBrief }) {
 
 function inspoBlurb(item: InspoBrief) {
   const flat = item.description.replace(/\s+/g, " ").trim();
-  if (!flat || flat === item.title || flat.startsWith(item.title)) return null;
+  if (!flat || flat === item.title) return null;
   return flat;
 }
 

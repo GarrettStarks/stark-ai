@@ -87,12 +87,12 @@ export function InspoDetail({ id }: { id: string }) {
     setError(null);
     try {
       await saveInspoTitle(brief.id, next);
-      setBrief({ ...brief, title: next });
+      setBrief((current) => (current ? { ...current, title: next } : current));
       setTitle(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that title.");
     } finally {
-      setSaving(null);
+      setSaving((current) => (current === "title" ? null : current));
     }
   }
 
@@ -107,12 +107,12 @@ export function InspoDetail({ id }: { id: string }) {
     setError(null);
     try {
       await saveInspoDescription(brief.id, next);
-      setBrief({ ...brief, description: next });
+      setBrief((current) => (current ? { ...current, description: next } : current));
       setDescription(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that description.");
     } finally {
-      setSaving(null);
+      setSaving((current) => (current === "description" ? null : current));
     }
   }
 
@@ -122,11 +122,11 @@ export function InspoDetail({ id }: { id: string }) {
     setError(null);
     try {
       await saveInspoWearer(brief.id, next);
-      setBrief({ ...brief, belongs_to: next });
+      setBrief((current) => (current ? { ...current, belongs_to: next } : current));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save who this is for.");
     } finally {
-      setSaving(null);
+      setSaving((current) => (current === "person" ? null : current));
     }
   }
 
@@ -143,7 +143,7 @@ export function InspoDetail({ id }: { id: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that photo.");
     } finally {
-      setSaving(null);
+      setSaving((current) => (current === "photo" ? null : current));
     }
   }
 
@@ -172,7 +172,7 @@ export function InspoDetail({ id }: { id: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that link.");
     } finally {
-      setSaving(null);
+      setSaving((current) => (current === "link" ? null : current));
     }
   }
 
@@ -411,7 +411,8 @@ function ProductCard({
   const choice = assigned ? { wearer: assigned, ask: false } : wearerChoice(userId, displayName);
   const [wearer, setWearer] = useState<Wearer>(choice.wearer);
   const [note, setNote] = useState(product.vote_note ?? "");
-  const [busy, setBusy] = useState<"vote" | "wishlist" | "note" | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
+  const [busy, setBusy] = useState<"vote" | "wishlist" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -439,7 +440,7 @@ function ProductCard({
       setNote(next);
       return;
     }
-    setBusy("note");
+    setSavingNote(true);
     setError(null);
     try {
       await saveInspoVoteNote(product.id, next);
@@ -448,7 +449,7 @@ function ProductCard({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that note.");
     } finally {
-      setBusy(null);
+      setSavingNote(false);
     }
   }
 
@@ -502,7 +503,7 @@ function ProductCard({
               <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Why</span>
               <textarea
                 value={note}
-                disabled={busy === "note"}
+                disabled={savingNote}
                 onChange={(event) => setNote(event.target.value)}
                 onBlur={(event) => void commitNote(event.currentTarget.value)}
                 rows={3}
