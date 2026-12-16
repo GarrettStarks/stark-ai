@@ -352,6 +352,15 @@ export async function saveClosetField(id: string, key: ClosetField, value: strin
   if (!updated.data?.length) throw new Error("Couldn't update that item.");
 }
 
+export async function markClosetWorn(id: string, wearCount: number, day: string): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Use a date like 2026-12-06.");
+  if (!Number.isInteger(wearCount) || wearCount < 0) throw new Error("Enter a whole number.");
+  const supabase = client();
+  const updated = await supabase.from("closet_items").update({ wear_count: wearCount, last_worn_date: day }).eq("id", id).select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Couldn't update that item.");
+}
+
 export async function savePhotoCrop(id: string, crop: PhotoCrop | null): Promise<void> {
   const supabase = client();
   const { error } = await supabase.from("closet_items").update({ photo_crop: crop }).eq("id", id);

@@ -6,15 +6,17 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
+import { OutfitGenerator } from "@/components/closet/OutfitGenerator";
 import { attachToBundle, bundleReturns, closetDateLabel, closetDatePast, createInspo, listClosetItems, listInspo, listInspoCovers, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type InspoBrief, type Wearer, type WishlistItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
 type View = "card" | "list";
-type Screen = "closet" | "orders" | "returns" | "wishlist" | "inspo";
+type Screen = "closet" | "outfits" | "orders" | "returns" | "wishlist" | "inspo";
 
 const SCREENS: { id: Screen; label: string }[] = [
   { id: "closet", label: "Closet" },
+  { id: "outfits", label: "Outfits" },
   { id: "orders", label: "Orders" },
   { id: "returns", label: "Returns" },
   { id: "wishlist", label: "Wishlist" },
@@ -945,15 +947,17 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
       ? "Choose the other colors and pieces."
       : returnMasterId
         ? "Choose the other returns that share this code."
-      : screen === "orders"
-        ? "Pieces on the way. Keep one to add it to the closet."
-        : screen === "returns"
-          ? "Pieces you're sending back."
-          : screen === "wishlist"
-            ? "Things you want."
-            : screen === "inspo"
-              ? "Ideas to look for."
-              : "Clothes, shoes, jewelry, and everything else you already own.";
+        : screen === "outfits"
+          ? "An outfit from what you already own."
+          : screen === "orders"
+            ? "Pieces on the way. Keep one to add it to the closet."
+            : screen === "returns"
+              ? "Pieces you're sending back."
+              : screen === "wishlist"
+                ? "Things you want."
+                : screen === "inspo"
+                  ? "Ideas to look for."
+                  : "Clothes, shoes, jewelry, and everything else you already own.";
 
   return (
     <div className={cn("mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 lg:px-8", choosing && "pb-28")}>
@@ -980,7 +984,7 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
               </button>
             ))}
           </div>
-          {screen === "wishlist" ? (
+          {screen === "wishlist" || screen === "outfits" ? (
             <span className="h-10 w-10 shrink-0" />
           ) : (
             <button
@@ -1024,7 +1028,7 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
             </button>
           ))}
         </div>
-        {choosing ? null : <LayoutToggle view={view} onChange={setView} />}
+        {choosing || screen === "outfits" ? null : <LayoutToggle view={view} onChange={setView} />}
       </div>
       )}
       {screen === "wishlist" ? (
@@ -1032,7 +1036,7 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           <FilterSelect label="Season" value={season} options={uniqueValues((wishes ?? []).map((item) => item.season))} format={titleCase} onChange={setSeason} />
           <FilterSelect label="Purpose" value={purpose} options={uniqueValues((wishes ?? []).map((item) => item.purpose))} format={titleCase} onChange={setPurpose} />
         </div>
-      ) : screen === "inspo" ? null : (
+      ) : screen === "inspo" || screen === "outfits" ? null : (
         <div className="grid grid-cols-3 gap-2">
           <FilterSelect label="Brand" value={brand} options={brands} onChange={setBrand} />
           <FilterSelect label="Category" value={category} options={categories} onChange={setCategory} />
@@ -1040,7 +1044,26 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
         </div>
       )}
       {giftError ? <p className="text-sm text-alert">{giftError}</p> : null}
-      {screen === "inspo" ? (
+      {screen === "outfits" ? (
+        <OutfitGenerator
+          items={items}
+          photos={photos}
+          inspo={inspo}
+          inspoError={inspoError}
+          wearer={person === "all" ? null : person}
+          defaultWearer={defaultWearer(person, profile.displayName)}
+          onWorn={(updates) => {
+            const byId = new Map(updates.map((row) => [row.id, row]));
+            setItems(
+              (current) =>
+                current?.map((item) => {
+                  const next = byId.get(item.id);
+                  return next ? { ...item, wear_count: next.wear_count, last_worn_date: next.last_worn_date } : item;
+                }) ?? current,
+            );
+          }}
+        />
+      ) : screen === "inspo" ? (
         <InspoList
           items={inspo}
           covers={inspoCovers}
