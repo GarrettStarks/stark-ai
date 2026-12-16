@@ -449,20 +449,24 @@ function InspoList({
   covers,
   error,
   drafting,
+  title,
   draft,
   wearer,
   creating,
+  onTitle,
   onDraft,
   onWearer,
   onCreate,
 }: {
   items: InspoBrief[] | null;
-  covers: Map<string, string | null>;
+  covers: Map<string, string>;
   error: string | null;
   drafting: boolean;
+  title: string;
   draft: string;
   wearer: Wearer;
   creating: boolean;
+  onTitle: (value: string) => void;
   onDraft: (value: string) => void;
   onWearer: (value: Wearer) => void;
   onCreate: () => void;
@@ -478,12 +482,20 @@ function InspoList({
           className="flex flex-col gap-3"
         >
           <label className="block">
+            <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Title</span>
+            <input
+              value={title}
+              onChange={(event) => onTitle(event.target.value)}
+              autoFocus
+              className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"
+            />
+          </label>
+          <label className="block">
             <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Description</span>
             <textarea
               value={draft}
               onChange={(event) => onDraft(event.target.value)}
               rows={4}
-              autoFocus
               className="w-full rounded-2xl border border-line bg-white px-3 py-3 text-sm text-ink"
             />
           </label>
@@ -509,7 +521,7 @@ function InspoList({
           </div>
           <button
             type="submit"
-            disabled={creating || !draft.trim()}
+            disabled={creating || !title.trim() || !draft.trim()}
             className="h-12 rounded-full bg-gold text-sm font-semibold tracking-[0.14em] text-white uppercase disabled:opacity-40"
           >
             {creating ? "Saving…" : "Create"}
@@ -528,7 +540,7 @@ function InspoList({
   );
 }
 
-function InspoRows({ items, covers }: { items: InspoBrief[]; covers: Map<string, string | null> }) {
+function InspoRows({ items, covers }: { items: InspoBrief[]; covers: Map<string, string> }) {
   if (!items.some((item) => covers.has(item.id))) {
     return (
       <ul className="divide-y divide-line border-y border-line">
@@ -547,10 +559,9 @@ function InspoRows({ items, covers }: { items: InspoBrief[]; covers: Map<string,
           <li key={item.id}>
             <Link href={`/closet/inspo/${item.id}`} className="block">
               <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-                <FramedPhoto src={covers.get(item.id) ?? undefined} />
+                <FramedPhoto src={covers.get(item.id)} />
               </div>
-              <p className="mt-2 truncate text-sm text-ink">{item.description}</p>
-              {item.belongs_to ? <p className="truncate text-xs text-ink/50">{item.belongs_to}</p> : null}
+              <InspoCaption item={item} />
             </Link>
           </li>
         ) : (
@@ -563,13 +574,32 @@ function InspoRows({ items, covers }: { items: InspoBrief[]; covers: Map<string,
   );
 }
 
+function InspoCaption({ item }: { item: InspoBrief }) {
+  const blurb = inspoBlurb(item);
+  return (
+    <>
+      <p className="mt-2 truncate text-sm text-ink">{item.title}</p>
+      {blurb ? <p className="truncate text-xs text-ink/50">{blurb}</p> : null}
+      {item.belongs_to ? <p className="truncate text-xs text-ink/50">{item.belongs_to}</p> : null}
+    </>
+  );
+}
+
 function InspoText({ item }: { item: InspoBrief }) {
+  const blurb = inspoBlurb(item);
   return (
     <Link href={`/closet/inspo/${item.id}`} className="block py-3">
       {item.belongs_to ? <span className="block text-xs uppercase tracking-[0.14em] text-ink/45">{item.belongs_to}</span> : null}
-      <span className="block truncate text-sm text-ink">{item.description}</span>
+      <span className="block truncate text-sm text-ink">{item.title}</span>
+      {blurb ? <span className="block truncate text-xs text-ink/50">{blurb}</span> : null}
     </Link>
   );
+}
+
+function inspoBlurb(item: InspoBrief) {
+  const flat = item.description.replace(/\s+/g, " ").trim();
+  if (!flat || flat === item.title || flat.startsWith(item.title)) return null;
+  return flat;
 }
 
 export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Screen }) {
@@ -599,9 +629,10 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
   const [season, setSeason] = useState("all");
   const [purpose, setPurpose] = useState("all");
   const [inspo, setInspo] = useState<InspoBrief[] | null>(null);
-  const [inspoCovers, setInspoCovers] = useState<Map<string, string | null>>(new Map());
+  const [inspoCovers, setInspoCovers] = useState<Map<string, string>>(new Map());
   const [inspoError, setInspoError] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const [draftTitle, setDraftTitle] = useState("");
   const [draft, setDraft] = useState("");
   const [draftWearer, setDraftWearer] = useState<Wearer>("Garrett");
   const [creating, setCreating] = useState(false);
@@ -878,8 +909,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
     setCreating(true);
     setInspoError(null);
     try {
-      const created = await createInspo(draft, draftWearer);
+      const created = await createInspo(draftTitle, draft, draftWearer);
       setDraft("");
+      setDraftTitle("");
       setDrafting(false);
       router.push(`/closet/inspo/${created.id}`);
     } catch (err) {
@@ -1046,9 +1078,11 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           covers={inspoCovers}
           error={inspoError}
           drafting={drafting}
+          title={draftTitle}
           draft={draft}
           wearer={draftWearer}
           creating={creating}
+          onTitle={setDraftTitle}
           onDraft={setDraft}
           onWearer={setDraftWearer}
           onCreate={() => void createBrief()}
