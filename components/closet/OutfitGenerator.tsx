@@ -6,7 +6,7 @@ import { FramedPhoto } from "@/components/closet/ClosetPhoto";
 import { listInspoProducts, markClosetWorn, WEARERS, type ClosetItem, type InspoBrief, type InspoProduct, type Wearer } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 import { chicagoToday } from "@/lib/dates";
-import { generateOutfit, type GeneratedOutfit, type OutfitPiece, type OutfitSlot } from "@/lib/outfits";
+import { generateOutfit, inWardrobe, type GeneratedOutfit, type OutfitPiece, type OutfitSlot } from "@/lib/outfits";
 
 const SLOT_LABEL: Record<OutfitSlot, string> = {
   top: "Top",
@@ -41,12 +41,13 @@ export function OutfitGenerator({
   const [seed, setSeed] = useState(1);
   const [outfit, setOutfit] = useState<GeneratedOutfit | null>(null);
   const [reason, setReason] = useState<string | null>(null);
-  const [repeat, setRepeat] = useState(false);
+  const [repeat, setRepeat] = useState<"only" | "swap" | null>(null);
   const [loggedIds, setLoggedIds] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"generate" | "wear" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const outfitRef = useRef<GeneratedOutfit | null>(null);
+  const runId = useRef(0);
   outfitRef.current = outfit;
 
   useEffect(() => {
@@ -61,12 +62,14 @@ export function OutfitGenerator({
   }, [wearer]);
 
   useEffect(() => {
+    runId.current += 1;
     setOutfit(null);
     setReason(null);
-    setRepeat(false);
+    setRepeat(null);
     setLoggedIds(new Set());
     setInspoId("");
     setError(null);
+    setBusy(null);
   }, [who]);
 
   const briefs = (inspo ?? []).filter((brief) => brief.belongs_to === who || brief.belongs_to == null);
@@ -74,10 +77,14 @@ export function OutfitGenerator({
   const logged = outfit != null && outfit.pieces.every((piece) => loggedIds.has(piece.item.id));
 
   async function run(nextSeed: number, another: boolean) {
+    const token = ++runId.current;
+    const wearerNow = who;
+    const promptNow = prompt;
+    const inspoNow = inspoId;
     setBusy("generate");
     setError(null);
     setLoggedIds(new Set());
-    const selected = briefs.find((brief) => brief.id === inspoId) ?? null;
+    const selected = briefs.find((brief) => brief.id === inspoNow) ?? null;
     let ups: InspoProduct[] = [];
     if (selected) {
       const cached = products.get(selected.id);
@@ -85,30 +92,32 @@ export function OutfitGenerator({
       else {
         try {
           ups = await listInspoProducts(selected.id);
-          if (mounted.current) setProducts((current) => new Map(current).set(selected.id, ups));
+          if (mounted.current && token === runId.current) setProducts((current) => new Map(current).set(selected.id, ups));
         } catch (err) {
-          if (mounted.current) setError(err instanceof Error ? err.message : "Couldn't read that inspo.");
+          if (mounted.current && token === runId.current) setError(err instanceof Error ? err.message : "Couldn't read that inspo.");
         }
       }
     }
-    if (!mounted.current) return;
-    const brief = [prompt, selected?.description, ...ups.filter((product) => product.vote === "up").flatMap((product) => [product.name, product.notes])]
+    if (!mounted.current || token !== runId.current) return;
+    const brief = [promptNow, selected?.description, ...ups.filter((product) => product.vote === "up").flatMap((product) => [product.name, product.notes])]
       .filter((value): value is string => Boolean(value && value.trim()))
       .join("\n");
-    const result = generateOutfit({ items, wearer: who, brief, today: chicagoToday(), seed: nextSeed });
+    const result = generateOutfit({ items, wearer: wearerNow, brief, today: chicagoToday(), seed: nextSeed });
     const previous = outfitRef.current?.pieces.map((piece) => piece.item.id).join("\n");
     setSeed(nextSeed);
     if (!result.ok) {
       setOutfit(null);
       setReason(result.reason);
-      setRepeat(false);
+      setRepeat(null);
     } else {
       const nextIds = result.outfit.pieces.map((piece) => piece.item.id).join("\n");
-      setRepeat(another && previous === nextIds);
+      const same = another && previous === nextIds;
+      const swappable = result.outfit.pieces.some((piece) => piece.alternates.length > 0);
+      setRepeat(same ? (swappable ? "swap" : "only") : null);
       setOutfit(result.outfit);
       setReason(null);
     }
-    setBusy(null);
+    if (token === runId.current) setBusy(null);
   }
 
   function swap(slot: OutfitSlot) {
@@ -120,7 +129,7 @@ export function OutfitGenerator({
       return { ...piece, item: next, alternates: [...rest, piece.item] };
     });
     setOutfit({ ...current, pieces });
-    setRepeat(false);
+    setRepeat(null);
   }
 
   async function logWear() {
@@ -180,8 +189,12 @@ export function OutfitGenerator({
                   key={name}
                   type="button"
                   aria-pressed={who === name}
+                  disabled={busy !== null}
                   onClick={() => setWho(name)}
-                  className={cn("h-11 rounded-full border text-sm", who === name ? "border-gold bg-gold text-white" : "border-line bg-white text-ink")}
+                  className={cn(
+                    "h-11 rounded-full border text-sm disabled:opacity-40",
+                    who === name ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
+                  )}
                 >
                   {name}
                 </button>
@@ -196,6 +209,7 @@ export function OutfitGenerator({
             maxLength={120}
             list="outfit-occasions"
             placeholder="Office, dinner, rain"
+            disabled={busy !== null}
             onChange={(event) => setPrompt(event.target.value)}
             className={cn("h-10 w-full rounded-full border bg-white px-3 text-sm text-ink", prompt.trim() ? "border-gold" : "border-line")}
           />
@@ -211,6 +225,7 @@ export function OutfitGenerator({
             <span className="relative block">
               <select
                 value={briefs.some((brief) => brief.id === inspoId) ? inspoId : ""}
+                disabled={busy !== null}
                 onChange={(event) => setInspoId(event.target.value)}
                 className={cn(
                   "h-10 w-full appearance-none truncate rounded-full border bg-white pr-8 pl-3 text-sm text-ink",
@@ -243,7 +258,8 @@ export function OutfitGenerator({
         <div className="flex flex-col gap-4">
           <p aria-live="polite" className="text-sm leading-relaxed text-ink/70">
             {outfit.note}
-            {repeat ? " That's the only combination from these pieces." : ""}
+            {repeat === "only" ? " That's the only combination from these pieces." : ""}
+            {repeat === "swap" ? " Same pieces. Swap one if you want a change." : ""}
           </p>
           <ul className="divide-y divide-line border-y border-line">
             {outfit.pieces.map((piece) => (
@@ -278,7 +294,7 @@ function PieceRow({ piece, photo, locked, onSwap }: { piece: OutfitPiece; photo:
   const canSwap = piece.alternates.length > 0 && !locked;
   return (
     <li className="flex items-center gap-3 py-3">
-      <Link href={`/closet/${piece.item.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+      <Link href={`/closet/${piece.item.bundle_parent_id ?? piece.item.id}`} className="flex min-w-0 flex-1 items-center gap-3">
         <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
           <FramedPhoto src={photo} crop={piece.item.photo_crop} />
         </span>
@@ -312,7 +328,7 @@ function occasionsFor(items: ClosetItem[], wearer: Wearer): string[] {
   const seen = new Map<string, string>();
   for (const item of items) {
     const occasion = item.occasion?.trim();
-    if (!occasion || item.belongs_to !== wearer || item.status !== "owned" || item.gift_hidden) continue;
+    if (!occasion || item.belongs_to !== wearer || !inWardrobe(item) || item.gift_hidden) continue;
     const key = occasion.toLowerCase();
     if (!seen.has(key)) seen.set(key, occasion);
   }

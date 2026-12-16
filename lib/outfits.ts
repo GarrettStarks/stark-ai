@@ -137,10 +137,16 @@ export function outfitSlot(item: ClosetItem): OutfitSlot | null {
   return slotFromText(slotText(item));
 }
 
+// The closet grid keeps a piece that is still being looked up. A retry marks it processing and
+// a failed search can leave it there. Orders, returns, and sold pieces stay out.
+export function inWardrobe(item: ClosetItem): boolean {
+  return item.status !== "ordered" && item.status !== "shipped" && item.status !== "returned" && item.status !== "sold";
+}
+
 // The closet hides bundled colorways behind the parent. A child is worn on its own only when
 // it is a different garment, or when the parent is a label with no type of its own.
 export function wardrobePieces(items: ClosetItem[], wearer: Wearer): ClosetItem[] {
-  const owned = items.filter((item) => item.belongs_to === wearer && item.status === "owned" && !item.gift_hidden);
+  const owned = items.filter((item) => item.belongs_to === wearer && inWardrobe(item) && !item.gift_hidden);
   const ownedIds = new Set(owned.map((item) => item.id));
   const children = new Map<string, ClosetItem[]>();
   for (const item of owned) {
@@ -228,7 +234,7 @@ export function generateOutfit(input: {
 }
 
 function explainGap(items: ClosetItem[], wearer: Wearer, pool: ClosetItem[]): string {
-  const owned = items.filter((item) => item.belongs_to === wearer && item.status === "owned");
+  const owned = items.filter((item) => item.belongs_to === wearer && inWardrobe(item));
   const visible = owned.filter((item) => !item.gift_hidden);
   if (visible.length === 0 && owned.some((item) => item.gift_hidden)) return "Hidden gifts stay out of outfits.";
   if (visible.length === 0) return `Nothing owned in ${wearer}'s closet yet.`;
@@ -367,7 +373,8 @@ function freshness(item: ClosetItem, today: string): number {
 function occasionHit(item: ClosetItem, brief: string): number {
   const occasion = item.occasion?.trim().toLowerCase();
   if (!occasion || !brief.trim()) return 0;
-  return brief.toLowerCase().includes(occasion) ? 6 : 0;
+  const phrase = occasion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return new RegExp(`(?:^|[^a-z0-9])${phrase}(?=$|[^a-z0-9])`, "i").test(brief) ? 6 : 0;
 }
 
 function sameStyle(a: ClosetItem, b: ClosetItem): boolean {
@@ -377,8 +384,20 @@ function sameStyle(a: ClosetItem, b: ClosetItem): boolean {
 }
 
 function mentionsDress(brief: string): boolean {
-  const withoutShirt = brief.replace(/\bdress shirts?\b/gi, " ");
-  return /\b(dress(?:es)?|jumpsuits?|rompers?|gowns?|playsuits?)\b/i.test(withoutShirt);
+  const garment = brief
+    .replace(/\bdress shirts?\b/gi, " ")
+    .replace(/\bdress shoes?\b/gi, " ")
+    .replace(/\bdress codes?\b/gi, " ")
+    .replace(/\bdress(?:ed|ing)\b/gi, " ")
+    .replace(/\bdress\s+(?:up|warm|down)\b/gi, " ")
+    .replace(/(^|[^a-z])dress\s+for\b/gi, (match, prefix: string, offset: number, source: string) =>
+      nounBefore(source.slice(0, offset + prefix.length)) ? match : `${prefix} `,
+    );
+  return /\b(dress(?:es)?|jumpsuits?|rompers?|gowns?|playsuits?)\b/i.test(garment);
+}
+
+function nounBefore(before: string): boolean {
+  return /\b(a|an|the|my|this|that|silk|cotton|linen|wool|black|white|navy|blue|red|green|pink|gold|little|cocktail|evening|summer|midi|maxi|mini|wedding|slip)\s+$/i.test(before);
 }
 
 function mentionsSeparates(brief: string): boolean {
