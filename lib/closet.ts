@@ -1049,6 +1049,17 @@ export async function bundleReturns(masterReturnId: string, itemIds: string[], c
     if (again.error) throw new Error(again.error.message);
     if ((again.data ?? []).some((row) => row.archived_at)) throw new Error("That return is archived.");
   }
+  const promote = confirmed && master.data.status !== "confirmed";
+  if (promote) {
+    const marked = await supabase
+      .from("closet_returns")
+      .update({ status: "confirmed", updated_at: new Date().toISOString() })
+      .eq("id", masterReturnId)
+      .is("archived_at", null)
+      .select("id");
+    if (marked.error) throw new Error(marked.error.message);
+    if (!marked.data?.length) throw new Error("That return is archived.");
+  }
   const moved = await supabase
     .from("closet_items")
     .update({
@@ -1059,17 +1070,17 @@ export async function bundleReturns(masterReturnId: string, itemIds: string[], c
     })
     .in("id", itemIds)
     .select("id");
-  if (moved.error) throw new Error(moved.error.message);
-  if ((moved.data?.length ?? 0) !== itemIds.length) throw new Error("Couldn't bundle those returns.");
-  if (!confirmed || master.data.status === "confirmed") return;
-  const marked = await supabase
-    .from("closet_returns")
-    .update({ status: "confirmed", updated_at: new Date().toISOString() })
-    .eq("id", masterReturnId)
-    .is("archived_at", null)
-    .select("id");
-  if (marked.error) throw new Error(marked.error.message);
-  if (!marked.data?.length) throw new Error("That return is archived.");
+  if (moved.error || (moved.data?.length ?? 0) !== itemIds.length) {
+    if (promote) {
+      await supabase
+        .from("closet_returns")
+        .update({ status: master.data.status, updated_at: new Date().toISOString() })
+        .eq("id", masterReturnId)
+        .is("archived_at", null);
+    }
+    if (moved.error) throw new Error(moved.error.message);
+    throw new Error("Couldn't bundle those returns.");
+  }
 }
 
 export async function separateReturnItem(itemId: string): Promise<string> {
