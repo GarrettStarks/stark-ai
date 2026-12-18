@@ -357,6 +357,8 @@ export function ClosetDetail({ id }: { id: string }) {
         </div>
         <p className="mt-1 text-sm text-ink/55">
           {item.belongs_to} · {lookup ?? item.status}
+          {returning && item.return_status === "confirmed" ? <span className="text-gold-ink"> · Confirmed Received</span> : null}
+          {returning && item.return_archived_at ? " · Archived" : null}
           {item.gift_hidden ? <span className="text-alert"> · Hidden</span> : null}
         </p>
       </div>

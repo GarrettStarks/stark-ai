@@ -6,6 +6,7 @@ export const RETURN_BUCKET = "closet-return-files";
 export const INSPO_BUCKET = "closet-inspo";
 export const WEARERS = ["Garrett", "Crystal"] as const;
 export type Wearer = (typeof WEARERS)[number];
+export type ReturnStatus = "open" | "confirmed";
 
 export type ClosetItem = {
   id: string;
@@ -39,6 +40,8 @@ export type ClosetItem = {
   return_notes: string | null;
   return_id: string | null;
   return_code: string | null;
+  return_status: ReturnStatus;
+  return_archived_at: string | null;
   warranty_info: string | null;
   tags: string[];
   status: string;
@@ -59,7 +62,7 @@ export type ClosetItem = {
 const COLUMNS =
   "id, owner_user_id, belongs_to, name, brand, category, subcategory, color, material, hardware_color, size_label, size_brand, style_id, photo_url, source_photo_url, photo_crop, product_url, retailer, order_number, purchase_date, price_paid, retail_value, currency, purchased_by, occasion, return_by, return_location_id, return_notes, return_id, warranty_info, tags, status, care_notes, storage_location, last_worn_date, wear_count, quantity, notes, bundle_parent_id, lookup_status, lookup_started_at, gift_hidden, gift_hidden_by, created_at";
 
-const ITEM_SELECT = `${COLUMNS}, return_location:closet_dropoff_locations(name), return_record:closet_returns!closet_items_return_id_fkey(code)`;
+const ITEM_SELECT = `${COLUMNS}, return_location:closet_dropoff_locations(name), return_record:closet_returns!closet_items_return_id_fkey(code, status, archived_at)`;
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -71,10 +74,15 @@ function num(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-function embeddedCode(value: unknown): string | null {
-  if (Array.isArray(value)) return embeddedCode(value[0]);
-  if (!value || typeof value !== "object") return null;
-  return text((value as { code?: unknown }).code);
+function embeddedReturn(value: unknown): { code: string | null; status: ReturnStatus; archivedAt: string | null } {
+  if (Array.isArray(value)) return embeddedReturn(value[0]);
+  if (!value || typeof value !== "object") return { code: null, status: "open", archivedAt: null };
+  const row = value as { code?: unknown; status?: unknown; archived_at?: unknown };
+  return {
+    code: text(row.code),
+    status: row.status === "confirmed" ? "confirmed" : "open",
+    archivedAt: text(row.archived_at),
+  };
 }
 
 function embeddedName(value: unknown): string | null {
@@ -91,6 +99,7 @@ function quantityOf(value: unknown): number {
 }
 
 function asItem(row: Record<string, unknown>): ClosetItem {
+  const record = embeddedReturn(row.return_record);
   return {
     id: String(row.id),
     owner_user_id: text(row.owner_user_id),
@@ -122,7 +131,9 @@ function asItem(row: Record<string, unknown>): ClosetItem {
     return_location_name: embeddedName(row.return_location),
     return_notes: text(row.return_notes),
     return_id: text(row.return_id),
-    return_code: embeddedCode(row.return_record),
+    return_code: record.code,
+    return_status: record.status,
+    return_archived_at: record.archivedAt,
     warranty_info: text(row.warranty_info),
     tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [],
     status: String(row.status ?? "owned"),
@@ -965,6 +976,35 @@ export async function saveSharedReturn(
   if (!updatedItems.data?.length) throw new Error("Couldn't update that return.");
 }
 
+export async function setReturnStatus(returnId: string, status: ReturnStatus): Promise<void> {
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_returns")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", returnId)
+    .is("archived_at", null)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (updated.data?.length) return;
+  const current = await supabase.from("closet_returns").select("archived_at").eq("id", returnId).maybeSingle();
+  if (current.error) throw new Error(current.error.message);
+  if (current.data?.archived_at) throw new Error("That return is archived.");
+  throw new Error("Couldn't update that return.");
+}
+
+export async function archiveReturn(returnId: string): Promise<void> {
+  const supabase = client();
+  const updated = await supabase
+    .from("closet_returns")
+    .update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq("id", returnId)
+    .eq("status", "confirmed")
+    .is("archived_at", null)
+    .select("id");
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data?.length) throw new Error("Confirm the return before archiving it.");
+}
+
 export type ReturnMember = { id: string; name: string };
 
 export async function listReturnMembers(returnId: string): Promise<ReturnMember[]> {
@@ -979,16 +1019,47 @@ export async function bundleReturns(masterReturnId: string, itemIds: string[], c
   if (!nextCode) throw new Error("Add the return code.");
   if (itemIds.length === 0) return;
   const supabase = client();
-  const master = await supabase.from("closet_returns").select("return_by, return_location_id, return_notes").eq("id", masterReturnId).maybeSingle();
+  const master = await supabase.from("closet_returns").select("return_by, return_location_id, return_notes, status, archived_at").eq("id", masterReturnId).maybeSingle();
   if (master.error) throw new Error(master.error.message);
   if (!master.data) throw new Error("Couldn't find that return.");
+  if (master.data.archived_at) throw new Error("That return is archived.");
+  const sources = await supabase.from("closet_items").select("return_id").in("id", itemIds);
+  if (sources.error) throw new Error(sources.error.message);
+  const sourceIds = [...new Set((sources.data ?? []).map((row) => text(row.return_id)).filter((id): id is string => Boolean(id) && id !== masterReturnId))];
+  let confirmed = master.data.status === "confirmed";
+  if (sourceIds.length > 0) {
+    const records = await supabase.from("closet_returns").select("status, archived_at").in("id", sourceIds);
+    if (records.error) throw new Error(records.error.message);
+    if ((records.data ?? []).some((row) => row.archived_at)) throw new Error("That return is archived.");
+    if (!confirmed) confirmed = (records.data ?? []).some((row) => row.status === "confirmed");
+  }
   const coded = await supabase
     .from("closet_returns")
     .update({ code: nextCode, updated_at: new Date().toISOString() })
     .eq("id", masterReturnId)
+    .is("archived_at", null)
     .select("id");
   if (coded.error) throw new Error(coded.error.message);
-  if (!coded.data?.length) throw new Error("Couldn't save that code.");
+  if (!coded.data?.length) throw new Error("That return is archived.");
+  const stillOpen = await supabase.from("closet_returns").select("archived_at").eq("id", masterReturnId).maybeSingle();
+  if (stillOpen.error) throw new Error(stillOpen.error.message);
+  if (!stillOpen.data || stillOpen.data.archived_at) throw new Error("That return is archived.");
+  if (sourceIds.length > 0) {
+    const again = await supabase.from("closet_returns").select("archived_at").in("id", sourceIds);
+    if (again.error) throw new Error(again.error.message);
+    if ((again.data ?? []).some((row) => row.archived_at)) throw new Error("That return is archived.");
+  }
+  const promote = confirmed && master.data.status !== "confirmed";
+  if (promote) {
+    const marked = await supabase
+      .from("closet_returns")
+      .update({ status: "confirmed", updated_at: new Date().toISOString() })
+      .eq("id", masterReturnId)
+      .is("archived_at", null)
+      .select("id");
+    if (marked.error) throw new Error(marked.error.message);
+    if (!marked.data?.length) throw new Error("That return is archived.");
+  }
   const moved = await supabase
     .from("closet_items")
     .update({
@@ -999,8 +1070,17 @@ export async function bundleReturns(masterReturnId: string, itemIds: string[], c
     })
     .in("id", itemIds)
     .select("id");
-  if (moved.error) throw new Error(moved.error.message);
-  if ((moved.data?.length ?? 0) !== itemIds.length) throw new Error("Couldn't bundle those returns.");
+  if (moved.error || (moved.data?.length ?? 0) !== itemIds.length) {
+    if (promote) {
+      await supabase
+        .from("closet_returns")
+        .update({ status: master.data.status, updated_at: new Date().toISOString() })
+        .eq("id", masterReturnId)
+        .is("archived_at", null);
+    }
+    if (moved.error) throw new Error(moved.error.message);
+    throw new Error("Couldn't bundle those returns.");
+  }
 }
 
 export async function separateReturnItem(itemId: string): Promise<string> {
@@ -1012,12 +1092,17 @@ export async function separateReturnItem(itemId: string): Promise<string> {
   const siblings = await supabase.from("closet_items").select("id").eq("return_id", returnId);
   if (siblings.error) throw new Error(siblings.error.message);
   if ((siblings.data?.length ?? 0) < 2) throw new Error("This return has one item.");
+  const record = await supabase.from("closet_returns").select("status, archived_at").eq("id", returnId).maybeSingle();
+  if (record.error) throw new Error(record.error.message);
+  const status: ReturnStatus = record.data?.status === "confirmed" ? "confirmed" : "open";
   const created = await supabase
     .from("closet_returns")
     .insert({
       return_by: current.data.return_by,
       return_location_id: current.data.return_location_id,
       return_notes: current.data.return_notes,
+      status,
+      archived_at: status === "confirmed" ? (record.data?.archived_at ?? null) : null,
     })
     .select("id")
     .single();

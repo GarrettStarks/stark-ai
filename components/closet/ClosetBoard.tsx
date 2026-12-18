@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { ClosetCapture } from "@/components/closet/ClosetCapture";
 import { FramedPhoto } from "@/components/closet/ClosetPhoto";
 import { OutfitGenerator } from "@/components/closet/OutfitGenerator";
-import { attachToBundle, bundleReturns, closetDateLabel, closetDatePast, createInspo, listClosetItems, listInspo, listInspoCovers, listWishlist, resolvePhotoMap, setGiftHidden, setWishlistHidden, WEARERS, type ClosetItem, type InspoBrief, type Wearer, type WishlistItem } from "@/lib/closet";
+import { archiveReturn, attachToBundle, bundleReturns, closetDateLabel, closetDatePast, createInspo, listClosetItems, listInspo, listInspoCovers, listWishlist, resolvePhotoMap, setGiftHidden, setReturnStatus, setWishlistHidden, WEARERS, type ClosetItem, type InspoBrief, type Wearer, type WishlistItem } from "@/lib/closet";
 import { cn } from "@/lib/cn";
 
 type PersonFilter = "all" | Wearer;
@@ -53,6 +53,8 @@ function ReturnCaption({ item }: { item: ClosetItem }) {
   const late = closetDatePast(item.return_by);
   const lead = [item.belongs_to, item.return_location_name].filter(Boolean).join(" · ");
   const hidden = item.gift_hidden;
+  const confirmed = item.return_status === "confirmed";
+  const started = Boolean(lead || due);
   return (
     <p className="truncate text-xs text-ink/50">
       {lead}
@@ -62,7 +64,8 @@ function ReturnCaption({ item }: { item: ClosetItem }) {
           <span className={late ? "text-alert" : undefined}>Return by {due}</span>
         </>
       ) : null}
-      {hidden ? <span className="text-alert">{lead || due ? " · Hidden" : "Hidden"}</span> : null}
+      {confirmed ? <span className="text-gold-ink">{started ? " · " : null}Confirmed Received</span> : null}
+      {hidden ? <span className="text-alert">{started || confirmed ? " · Hidden" : "Hidden"}</span> : null}
     </p>
   );
 }
@@ -89,10 +92,11 @@ function returnGroups(
   category: string,
   tag: string,
   masterId: string | null,
+  archived: boolean,
 ): ReturnGroup[] {
   const map = new Map<string, ClosetItem[]>();
   for (const item of items) {
-    if (item.status !== "returned") continue;
+    if (item.status !== "returned" || Boolean(item.return_archived_at) !== archived) continue;
     const id = item.return_id ?? item.id;
     const group = map.get(id) ?? [];
     group.push(item);
@@ -119,6 +123,8 @@ function ReturnListCaption({ group }: { group: ReturnGroup }) {
   const people = [...new Set(group.items.map((item) => item.belongs_to).filter(Boolean))].join(", ");
   const lead = [groupStores(group), people, groupLocation(group), dated.return_code].filter(Boolean).join(" · ");
   const hidden = group.items.some((item) => item.gift_hidden);
+  const confirmed = group.items.some((item) => item.return_status === "confirmed");
+  const started = Boolean(lead || due);
   return (
     <p className="truncate text-xs text-ink/50">
       {lead}
@@ -128,7 +134,8 @@ function ReturnListCaption({ group }: { group: ReturnGroup }) {
           <span className={late ? "text-alert" : undefined}>Return by {due}</span>
         </>
       ) : null}
-      {hidden ? <span className="text-alert">{lead || due ? " · Hidden" : "Hidden"}</span> : null}
+      {confirmed ? <span className="text-gold-ink">{started ? " · " : null}Confirmed Received</span> : null}
+      {hidden ? <span className="text-alert">{started || confirmed ? " · Hidden" : "Hidden"}</span> : null}
     </p>
   );
 }
@@ -305,29 +312,51 @@ function ActionSheet({
   onClose,
   onBundle,
   onHide,
+  onConfirm,
+  onArchive,
+  pending,
+  error,
 }: {
   name: string;
   hidden: boolean;
   onClose: () => void;
   onBundle?: () => void;
   onHide?: () => void;
+  onConfirm?: () => void;
+  onArchive?: () => void;
+  pending?: "confirm" | "archive" | null;
+  error?: string | null;
 }) {
+  const busy = Boolean(pending);
   return (
     <div className="fixed inset-0 z-50 flex items-end">
       <button type="button" aria-label="Close" className="absolute inset-0 bg-ink/40" onClick={onClose} />
       <div className="relative w-full rounded-t-3xl bg-white px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
         <p className="truncate text-sm text-ink/55">{name}</p>
-        {onBundle ? (
-          <button type="button" onClick={onBundle} className="mt-1 flex h-12 w-full items-center text-left text-base text-ink">
-            Bundle
-          </button>
-        ) : null}
-        {onHide ? (
-          <button type="button" onClick={onHide} className={cn("flex h-12 w-full items-center text-left text-base text-ink", onBundle ? "" : "mt-1")}>
-            {hidden ? "Show" : "Hide"}
-          </button>
-        ) : null}
+        {error ? <p className="mt-2 text-sm text-alert">{error}</p> : null}
+        <div className="mt-1">
+          {onConfirm ? (
+            <button type="button" disabled={busy} onClick={onConfirm} className="flex h-12 w-full items-center text-left text-base text-ink disabled:opacity-40">
+              {pending === "confirm" ? "Saving…" : "Confirmed Received"}
+            </button>
+          ) : null}
+          {onArchive ? (
+            <button type="button" disabled={busy} onClick={onArchive} className="flex h-12 w-full items-center text-left text-base text-ink disabled:opacity-40">
+              {pending === "archive" ? "Archiving…" : "Archive"}
+            </button>
+          ) : null}
+          {onBundle ? (
+            <button type="button" disabled={busy} onClick={onBundle} className="flex h-12 w-full items-center text-left text-base text-ink disabled:opacity-40">
+              Bundle
+            </button>
+          ) : null}
+          {onHide ? (
+            <button type="button" disabled={busy} onClick={onHide} className="flex h-12 w-full items-center text-left text-base text-ink disabled:opacity-40">
+              {hidden ? "Show" : "Hide"}
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -641,6 +670,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
   const [returnMasterId, setReturnMasterId] = useState<string | null>(null);
   const [returnCode, setReturnCode] = useState("");
   const [returnSheetId, setReturnSheetId] = useState<string | null>(null);
+  const [returnList, setReturnList] = useState<"active" | "archived">("active");
+  const [returnPending, setReturnPending] = useState<"confirm" | "archive" | null>(null);
+  const [returnError, setReturnError] = useState<string | null>(null);
 
   useEffect(() => {
     if (authLoading || person !== null) return;
@@ -726,7 +758,13 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
       const family = item.bundle_parent_id ? [item] : [item, ...(childrenByParent.get(item.id) ?? [])];
       return family.some((member) => onOrder(member) && matchesFilter(member, person, brand, category, tag));
     }
-    if (screen === "returns") return item.status === "returned" && matchesFilter(item, person, brand, category, tag);
+    if (screen === "returns") {
+      return (
+        item.status === "returned" &&
+        Boolean(item.return_archived_at) === (returnList === "archived") &&
+        matchesFilter(item, person, brand, category, tag)
+      );
+    }
     if (!inCloset(item) || item.bundle_parent_id) return false;
     if (item.id === bundleMasterId) return true;
     const family = [item, ...(childrenByParent.get(item.id) ?? [])];
@@ -738,7 +776,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
       const parent = item.bundle_parent_id ? items.find((row) => row.id === item.bundle_parent_id) : null;
       return !parent || !onOrder(parent);
     }
-    return screen === "returns" ? item.status === "returned" : inCloset(item) && !item.bundle_parent_id;
+    return screen === "returns"
+      ? item.status === "returned" && Boolean(item.return_archived_at) === (returnList === "archived")
+      : inCloset(item) && !item.bundle_parent_id;
   }).length;
 
   function toggleSelected(id: string) {
@@ -899,6 +939,8 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
     setReturnMasterId(null);
     setReturnCode("");
     setReturnSheetId(null);
+    setReturnList("active");
+    setReturnError(null);
     setWishSheet(null);
     setDrafting(false);
     const url = next === "closet" ? "/closet" : `/closet?screen=${next}`;
@@ -945,10 +987,15 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
       const code = returnCode.trim().replace(/\s+/g, " ");
       const moved = new Set(itemIds);
       const lead = master.items[0];
+      const confirmed =
+        master.items.some((item) => item.return_status === "confirmed") ||
+        groups.some((group) => selected.has(group.id) && group.items.some((item) => item.return_status === "confirmed"));
       setItems(
         (current) =>
           current?.map((item) => {
-            if (item.return_id === returnMasterId) return { ...item, return_code: code };
+            if (item.return_id === returnMasterId) {
+              return confirmed ? { ...item, return_code: code, return_status: "confirmed" } : { ...item, return_code: code };
+            }
             if (!moved.has(item.id)) return item;
             return {
               ...item,
@@ -958,6 +1005,8 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
               return_location_id: lead.return_location_id,
               return_location_name: lead.return_location_name,
               return_notes: lead.return_notes,
+              return_status: confirmed ? "confirmed" : lead.return_status,
+              return_archived_at: lead.return_archived_at,
             };
           }) ?? current,
       );
@@ -972,7 +1021,54 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
   }
 
   const choosing = bundleMasterId !== null || returnMasterId !== null;
-  const groups = returnGroups(items, person, brand, category, tag, returnMasterId);
+  const groups = returnGroups(items, person, brand, category, tag, returnMasterId, returnMasterId ? false : returnList === "archived");
+
+  function returnIdOf(group: ReturnGroup) {
+    return group.items.find((item) => item.return_id)?.return_id ?? null;
+  }
+
+  async function confirmReturn(group: ReturnGroup) {
+    const returnId = returnIdOf(group);
+    if (!returnId) {
+      setReturnError("This return is not ready yet.");
+      return;
+    }
+    setReturnPending("confirm");
+    setReturnError(null);
+    try {
+      await setReturnStatus(returnId, "confirmed");
+      setItems((current) => current?.map((item) => (item.return_id === returnId ? { ...item, return_status: "confirmed" } : item)) ?? current);
+    } catch (err) {
+      setReturnError(err instanceof Error ? err.message : "Couldn't update that return.");
+    } finally {
+      setReturnPending(null);
+    }
+  }
+
+  async function archiveGroup(group: ReturnGroup) {
+    const returnId = returnIdOf(group);
+    if (!returnId || !group.items.some((item) => item.return_status === "confirmed")) {
+      setReturnError("Confirm the return before archiving it.");
+      return;
+    }
+    setReturnPending("archive");
+    setReturnError(null);
+    try {
+      await archiveReturn(returnId);
+      const archivedAt = new Date().toISOString();
+      setItems(
+        (current) =>
+          current?.map((item) =>
+            item.return_id === returnId ? { ...item, return_status: "confirmed", return_archived_at: archivedAt } : item,
+          ) ?? current,
+      );
+      setReturnSheetId(null);
+    } catch (err) {
+      setReturnError(err instanceof Error ? err.message : "Couldn't archive that return.");
+    } finally {
+      setReturnPending(null);
+    }
+  }
   const returnSheet = groups.find((group) => group.id === returnSheetId) ?? null;
   const blurb =
     bundleMasterId
@@ -984,7 +1080,9 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           : screen === "orders"
             ? "Pieces on the way. Keep one to add it to the closet."
             : screen === "returns"
-              ? "Pieces you're sending back."
+              ? returnList === "archived"
+                ? "Confirmed returns you've archived."
+                : "Pieces you're sending back."
               : screen === "wishlist"
                 ? "Things you want."
                 : screen === "inspo"
@@ -1121,63 +1219,105 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
           onActions={setWishSheet}
         />
       ) : screen === "returns" ? (
-        groups.length === 0 ? (
-          <p className="py-10 text-sm text-ink/55">{screenCount === 0 ? "Nothing to return." : "Nothing in this filter."}</p>
-        ) : view === "card" || returnMasterId ? (
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {groups.map((group) => {
-              const lead = group.items[0];
-              const body = (
-                <>
-                  <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-                    <FramedPhoto src={photos.get(lead.id)} crop={lead.photo_crop} />
-                  </div>
-                  <p className="mt-2 truncate text-sm text-ink">{returnTitle(group)}</p>
-                  {group.items.length > 1 ? <p className="truncate text-xs text-ink/55">{group.items.map((item) => item.name).join(", ")}</p> : null}
-                  <ReturnCaption item={lead} />
-                </>
-              );
-              const locked = group.id === returnMasterId;
-              const checked = locked || selected.has(group.id);
-              return (
-                <li key={group.id} className="relative">
-                  {returnMasterId ? (
-                    <SelectCircle
-                      checked={checked}
-                      locked={locked}
-                      label={locked ? "This return" : checked ? `Remove ${returnTitle(group)}` : `Add ${returnTitle(group)}`}
-                      onClick={locked ? undefined : () => toggleSelected(group.id)}
-                    />
-                  ) : (
-                    <SelectCircle checked={false} label={`Bundle ${returnTitle(group)}`} onClick={() => setReturnSheetId(group.id)} />
+        <>
+          {returnMasterId ? null : (
+            <div className="flex gap-2">
+              {(["active", "archived"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={returnList === value}
+                  onClick={() => {
+                    setReturnList(value);
+                    setReturnSheetId(null);
+                    setReturnError(null);
+                  }}
+                  className={cn(
+                    "h-10 rounded-full border px-4 text-sm",
+                    returnList === value ? "border-gold bg-gold text-white" : "border-line bg-white text-ink",
                   )}
-                  {returnMasterId ? <div>{body}</div> : <Link href={`/closet/${lead.id}`} className="block">{body}</Link>}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <ul className="divide-y divide-line border-y border-line">
-            {groups.map((group) => {
-              const lead = group.items[0];
-              return (
-                <li key={group.id} className="relative">
-                  <SelectCircle checked={false} label={`Bundle ${returnTitle(group)}`} onClick={() => setReturnSheetId(group.id)} />
-                  <Link href={`/closet/${lead.id}`} className="flex items-center gap-3 py-3 pr-8">
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                >
+                  {value === "active" ? "Active" : "Archived"}
+                </button>
+              ))}
+            </div>
+          )}
+          {groups.length === 0 ? (
+            <p className="py-10 text-sm text-ink/55">
+              {screenCount === 0 ? (returnList === "archived" ? "Nothing archived." : "Nothing to return.") : "Nothing in this filter."}
+            </p>
+          ) : view === "card" || returnMasterId ? (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {groups.map((group) => {
+                const lead = group.items[0];
+                const body = (
+                  <>
+                    <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
                       <FramedPhoto src={photos.get(lead.id)} crop={lead.photo_crop} />
                     </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm text-ink">{returnTitle(group)}</p>
-                      {group.items.length > 1 ? <p className="truncate text-xs text-ink/55">{group.items.map((item) => item.name).join(", ")}</p> : null}
-                      <ReturnListCaption group={group} />
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )
+                    <p className="mt-2 truncate text-sm text-ink">{returnTitle(group)}</p>
+                    {group.items.length > 1 ? <p className="truncate text-xs text-ink/55">{group.items.map((item) => item.name).join(", ")}</p> : null}
+                    <ReturnCaption item={lead} />
+                  </>
+                );
+                const locked = group.id === returnMasterId;
+                const checked = locked || selected.has(group.id);
+                return (
+                  <li key={group.id} className="relative">
+                    {returnList === "archived" ? null : returnMasterId ? (
+                      <SelectCircle
+                        checked={checked}
+                        locked={locked}
+                        label={locked ? "This return" : checked ? `Remove ${returnTitle(group)}` : `Add ${returnTitle(group)}`}
+                        onClick={locked ? undefined : () => toggleSelected(group.id)}
+                      />
+                    ) : (
+                      <SelectCircle
+                        checked={false}
+                        label={`Actions for ${returnTitle(group)}`}
+                        onClick={() => {
+                          setReturnError(null);
+                          setReturnSheetId(group.id);
+                        }}
+                      />
+                    )}
+                    {returnMasterId ? <div>{body}</div> : <Link href={`/closet/${lead.id}`} className="block">{body}</Link>}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <ul className="divide-y divide-line border-y border-line">
+              {groups.map((group) => {
+                const lead = group.items[0];
+                return (
+                  <li key={group.id} className="relative">
+                    {returnList === "archived" ? null : (
+                      <SelectCircle
+                        checked={false}
+                        label={`Actions for ${returnTitle(group)}`}
+                        onClick={() => {
+                          setReturnError(null);
+                          setReturnSheetId(group.id);
+                        }}
+                      />
+                    )}
+                    <Link href={`/closet/${lead.id}`} className={cn("flex items-center gap-3 py-3", returnList === "archived" ? "" : "pr-8")}>
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+                        <FramedPhoto src={photos.get(lead.id)} crop={lead.photo_crop} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-ink">{returnTitle(group)}</p>
+                        {group.items.length > 1 ? <p className="truncate text-xs text-ink/55">{group.items.map((item) => item.name).join(", ")}</p> : null}
+                        <ReturnListCaption group={group} />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       ) : shown.length === 0 ? (
         <p className="py-10 text-sm text-ink/55">
           {screenCount === 0
@@ -1250,7 +1390,19 @@ export function ClosetBoard({ initialScreen = "closet" }: { initialScreen?: Scre
         <ActionSheet
           name={returnTitle(returnSheet)}
           hidden={false}
-          onClose={() => setReturnSheetId(null)}
+          pending={returnPending}
+          error={returnError}
+          onClose={() => {
+            if (returnPending) return;
+            setReturnSheetId(null);
+            setReturnError(null);
+          }}
+          onConfirm={returnSheet.items.some((item) => item.return_status === "confirmed") ? undefined : () => void confirmReturn(returnSheet)}
+          onArchive={
+            returnSheet.items.some((item) => item.return_status === "confirmed") && !returnSheet.items.some((item) => item.return_archived_at)
+              ? () => void archiveGroup(returnSheet)
+              : undefined
+          }
           onBundle={startReturnBundle}
         />
       ) : null}
