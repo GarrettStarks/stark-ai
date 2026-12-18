@@ -6,6 +6,7 @@ import {
   addDropoffLocation,
   addReturnFile,
   closetDatePast,
+  archiveReturn,
   listDropoffLocations,
   listReturnFiles,
   listReturnMembers,
@@ -13,6 +14,7 @@ import {
   saveReturnLocation,
   saveSharedReturn,
   separateReturnItem,
+  setReturnStatus,
   type ClosetItem,
   type ClosetReturnFile,
   type DropoffLocation,
@@ -27,7 +29,7 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
   const [members, setMembers] = useState<ReturnMember[]>([]);
   const [adding, setAdding] = useState(false);
   const [draftLocation, setDraftLocation] = useState("");
-  const [saving, setSaving] = useState<"date" | "location" | "notes" | "file" | "code" | "separate" | null>(null);
+  const [saving, setSaving] = useState<"date" | "location" | "notes" | "file" | "code" | "separate" | "status" | "archive" | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ClosetReturnFile | null>(null);
@@ -87,6 +89,8 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
   const photos = files.filter((file) => file.content_type.startsWith("image/"));
   const documents = files.filter((file) => !file.content_type.startsWith("image/"));
   const late = closetDatePast(item.return_by);
+  const confirmed = item.return_status === "confirmed";
+  const archived = Boolean(item.return_archived_at);
 
   async function commitDate(value: string) {
     if (value === (item.return_by ?? "")) return;
@@ -175,6 +179,58 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
     }
   }
 
+  async function confirmReceived() {
+    if (!item.return_id) {
+      setError("This return is not ready yet.");
+      return;
+    }
+    setSaving("status");
+    setError(null);
+    try {
+      await setReturnStatus(item.return_id, "confirmed");
+      onChange({ return_status: "confirmed" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't update that return.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function undoConfirm() {
+    if (!item.return_id || item.return_archived_at) return;
+    setSaving("status");
+    setError(null);
+    try {
+      await setReturnStatus(item.return_id, "open");
+      onChange({ return_status: "open", return_archived_at: null });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't update that return.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function archive() {
+    if (!item.return_id) {
+      setError("This return is not ready yet.");
+      return;
+    }
+    if (item.return_status !== "confirmed") {
+      setError("Confirm the return before archiving it.");
+      return;
+    }
+    setSaving("archive");
+    setError(null);
+    try {
+      await archiveReturn(item.return_id);
+      onChange({ return_status: "confirmed", return_archived_at: new Date().toISOString() });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't archive that return.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
   async function separate() {
     setSaving("separate");
     setError(null);
@@ -226,6 +282,45 @@ export function ClosetReturn({ item, onChange }: { item: ClosetItem; onChange: (
       <div>
         <h2 className="text-xs uppercase tracking-[0.14em] text-ink/45">Return</h2>
         <p className="mt-1 text-sm text-ink/60">Deadline, dropoff, and the label or receipt.</p>
+      </div>
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <p className="text-xs uppercase tracking-[0.14em] text-ink/45">Status</p>
+          {confirmed && !archived ? (
+            <button
+              type="button"
+              disabled={saving === "status" || saving === "archive"}
+              onClick={() => void undoConfirm()}
+              className="text-sm text-gold-ink disabled:opacity-40"
+            >
+              {saving === "status" ? "Updating…" : "Undo"}
+            </button>
+          ) : null}
+        </div>
+        {archived ? (
+          <p className="text-sm text-ink">Confirmed Received · Archived</p>
+        ) : confirmed ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-gold-ink">Confirmed Received</p>
+            <button
+              type="button"
+              disabled={saving === "archive" || saving === "status"}
+              onClick={() => void archive()}
+              className="h-11 rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+            >
+              {saving === "archive" ? "Archiving…" : "Archive"}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={saving === "status"}
+            onClick={() => void confirmReceived()}
+            className="h-11 w-full rounded-full border border-line bg-white text-sm font-semibold tracking-[0.14em] text-ink uppercase disabled:opacity-40"
+          >
+            {saving === "status" ? "Saving…" : "Confirmed Received"}
+          </button>
+        )}
       </div>
       <label className="block">
         <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-ink/45">Code</span>
