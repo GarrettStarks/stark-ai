@@ -1,8 +1,9 @@
+import { financeCategoryFor, listAssets } from "@/lib/assets";
 import { addDays, chicagoToday } from "@/lib/dates";
 import { getSupabase } from "@/lib/supabase/browser";
 
 export type AccountKind = "asset" | "liability";
-export type AccountSource = "manual" | "closet";
+export type AccountSource = "manual" | "closet" | "assets";
 export type ChartRange = "1W" | "1M" | "3M" | "YTD" | "1Y" | "ALL";
 
 export const ASSET_CATEGORIES = [
@@ -11,9 +12,12 @@ export const ASSET_CATEGORIES = [
   { id: "crypto", label: "Crypto" },
   { id: "real_estate", label: "Real estate" },
   { id: "vehicles", label: "Vehicles" },
+  { id: "personal", label: "Personal items" },
   { id: "closet", label: "Closet" },
   { id: "other", label: "Other" },
 ] as const;
+
+export const ASSETS_OWNED_CATEGORIES = new Set(["closet", "vehicles", "real_estate", "personal"]);
 
 export const LIABILITY_CATEGORIES = [
   { id: "loans", label: "Loans" },
@@ -90,7 +94,7 @@ function asAccount(row: Record<string, unknown>): FinanceAccount {
     subtitle: text(row.subtitle),
     currentValue: money(row.current_value),
     currency: String(row.currency ?? "USD"),
-    source: row.source === "closet" ? "closet" : "manual",
+    source: row.source === "closet" ? "closet" : row.source === "assets" ? "assets" : "manual",
     sourceKey: text(row.source_key),
     sortOrder: Number(row.sort_order ?? 0) || 0,
     archivedAt: text(row.archived_at),
@@ -211,6 +215,125 @@ export async function syncClosetAccount(): Promise<FinanceAccount> {
   return asAccount(data as Record<string, unknown>);
 }
 
+/** Mirror active Assets with a market value into this user's Finance accounts. */
+export async function syncAssetAccounts(): Promise<void> {
+  const userId = await requireUserId();
+  const supabase = client();
+  const assets = (await listAssets(true)).filter((asset) => asset.active && asset.estimatedMarketValue != null);
+  const liveKeys = new Set(assets.map((asset) => asset.id));
+
+  const { data: existingRows, error: existingError } = await supabase
+    .from("finance_accounts")
+    .select(ACCOUNT_COLUMNS)
+    .eq("user_id", userId)
+    .eq("source", "assets");
+  if (existingError) throw existingError;
+
+  const existingByKey = new Map(
+    (existingRows ?? []).map((row) => {
+      const account = asAccount(row as Record<string, unknown>);
+      return [account.sourceKey ?? "", account] as const;
+    }),
+  );
+
+  const { data: manuals, error: manualError } = await supabase
+    .from("finance_accounts")
+    .select(ACCOUNT_COLUMNS)
+    .eq("user_id", userId)
+    .eq("source", "manual")
+    .eq("kind", "asset")
+    .is("archived_at", null);
+  if (manualError) throw manualError;
+  const leftoverManuals = (manuals ?? []).map((row) => asAccount(row as Record<string, unknown>));
+
+  for (const asset of assets) {
+    const category = financeCategoryFor(asset);
+    const value = asset.estimatedMarketValue ?? 0;
+    const subtitle = "Synced from Assets";
+    const current = existingByKey.get(asset.id);
+
+    if (current) {
+      const { error } = await supabase
+        .from("finance_accounts")
+        .update({
+          current_value: value,
+          subtitle,
+          archived_at: null,
+          category,
+          kind: "asset",
+          name: asset.name,
+        })
+        .eq("id", current.id);
+      if (error) throw error;
+      await logAccountValue(current.id, value);
+      continue;
+    }
+
+    const match = leftoverManuals.find(
+      (account) =>
+        account.category === category &&
+        (account.name === asset.name ||
+          account.name.toLowerCase().includes(asset.model?.toLowerCase() ?? "___") ||
+          asset.name.toLowerCase().includes(account.name.toLowerCase())),
+    );
+
+    if (match) {
+      const { error } = await supabase
+        .from("finance_accounts")
+        .update({
+          source: "assets",
+          source_key: asset.id,
+          current_value: value,
+          subtitle,
+          archived_at: null,
+          category,
+          kind: "asset",
+          name: asset.name,
+        })
+        .eq("id", match.id);
+      if (error) throw error;
+      leftoverManuals.splice(leftoverManuals.indexOf(match), 1);
+      await logAccountValue(match.id, value);
+      await supabase.from("assets").update({ finance_account_id: match.id }).eq("id", asset.id).is("finance_account_id", null);
+      continue;
+    }
+
+    const { data, error } = await supabase
+      .from("finance_accounts")
+      .insert({
+        user_id: userId,
+        kind: "asset",
+        category,
+        name: asset.name,
+        subtitle,
+        current_value: value,
+        currency: "USD",
+        source: "assets",
+        source_key: asset.id,
+        sort_order: category === "real_estate" ? 700 : category === "vehicles" ? 710 : 720,
+      })
+      .select("id")
+      .single();
+    if (error) throw error;
+    await logAccountValue(String(data.id), value);
+    await supabase.from("assets").update({ finance_account_id: data.id }).eq("id", asset.id).is("finance_account_id", null);
+  }
+
+  for (const account of existingByKey.values()) {
+    if (account.sourceKey && liveKeys.has(account.sourceKey)) continue;
+    if (account.archivedAt) continue;
+    const { error } = await supabase
+      .from("finance_accounts")
+      .update({ archived_at: new Date().toISOString() })
+      .eq("id", account.id);
+    if (error) throw error;
+  }
+}
+
+export function isSyncedAccount(account: Pick<FinanceAccount, "source">) {
+  return account.source === "closet" || account.source === "assets";
+}
+
 export async function createAccount(input: {
   kind: AccountKind;
   category: string;
@@ -224,6 +347,9 @@ export async function createAccount(input: {
   const category = input.category.trim();
   if (!name) throw new Error("Name is required.");
   if (!category) throw new Error("Category is required.");
+  if (input.kind === "asset" && ASSETS_OWNED_CATEGORIES.has(category)) {
+    throw new Error("That category is managed in Assets or Closet.");
+  }
 
   const { data, error } = await supabase
     .from("finance_accounts")
@@ -278,6 +404,9 @@ export async function updateAccount(
   if (existing.source === "closet" && (patch.name != null || patch.category != null || patch.currentValue != null)) {
     throw new Error("Closet is calculated automatically.");
   }
+  if (existing.source === "assets" && (patch.name != null || patch.category != null || patch.currentValue != null)) {
+    throw new Error("This value is synced from Assets.");
+  }
 
   const { data, error } = await supabase.from("finance_accounts").update(body).eq("id", id).select(ACCOUNT_COLUMNS).single();
   if (error) throw error;
@@ -295,6 +424,7 @@ export async function archiveAccount(id: string): Promise<void> {
     .single();
   if (existingError) throw existingError;
   if (existing.source === "closet") throw new Error("Closet cannot be removed.");
+  if (existing.source === "assets") throw new Error("Assets accounts cannot be removed here.");
 
   const { error } = await supabase.from("finance_accounts").update({ archived_at: new Date().toISOString() }).eq("id", id);
   if (error) throw error;

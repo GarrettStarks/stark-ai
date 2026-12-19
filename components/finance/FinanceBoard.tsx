@@ -15,7 +15,9 @@ import {
   groupByCategory,
   listAccountValues,
   listAccounts,
+  isSyncedAccount,
   rangeStart,
+  syncAssetAccounts,
   syncClosetAccount,
   totalsFromAccounts,
   updateAccount,
@@ -44,6 +46,7 @@ export function FinanceBoard({ initialScreen = "overview" }: { initialScreen?: S
     setError(null);
     try {
       await syncClosetAccount();
+      await syncAssetAccounts();
       const nextAccounts = await listAccounts();
       await ensureDailyLog(nextAccounts);
       const from = rangeStart(range);
@@ -107,7 +110,7 @@ export function FinanceBoard({ initialScreen = "overview" }: { initialScreen?: S
   }
 
   async function removeAccount(account: FinanceAccount) {
-    if (account.source === "closet") return;
+    if (isSyncedAccount(account)) return;
     if (!window.confirm(`Archive ${account.name}?`)) return;
     try {
       await archiveAccount(account.id);
@@ -450,7 +453,7 @@ function AccountRow({
   onSave: () => void;
   onRemove: () => void;
 }) {
-  const locked = account.source === "closet";
+  const locked = isSyncedAccount(account);
   return (
     <li className="flex list-none flex-col gap-2 px-4 py-3">
       <div className="flex items-start justify-between gap-3">
@@ -487,7 +490,7 @@ function AccountRow({
                 Update value
               </button>
             ) : (
-              <span className="text-ink/40">Synced from Closet</span>
+              <span className="text-ink/40">{account.source === "closet" ? "Synced from Closet" : "Synced from Assets"}</span>
             )}
             {!locked ? (
               <button type="button" onClick={onRemove} className="text-ink/40">

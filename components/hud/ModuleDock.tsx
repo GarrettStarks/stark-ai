@@ -36,16 +36,16 @@ export function ModuleDock() {
       aria-label="Sections"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur-md lg:static lg:border-r lg:border-t-0 lg:bg-white lg:backdrop-blur-none"
     >
-      <ul className="dock-pane dock-list flex gap-1 overflow-x-auto px-2 lg:flex lg:flex-col lg:justify-start lg:gap-1 lg:overflow-visible">
+      <ul className="dock-pane dock-list flex overflow-x-auto px-1 [scrollbar-width:none] lg:flex lg:flex-col lg:justify-start lg:gap-1 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden">
         <li className="mb-4 hidden px-2 font-display text-xl tracking-[0.08em] text-ink lg:block">STARK</li>
         {items.map((item) => (
-          <li key={item.href} className="shrink-0 lg:shrink">
+          <li key={item.href} className="min-w-0 flex-1 lg:w-full lg:flex-none">
             <Link
               href={item.href}
               ref={item.current ? currentRef : undefined}
               aria-current={item.current ? "page" : undefined}
               className={cn(
-                "flex min-h-12 min-w-[4.4rem] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[10px] lg:min-h-11 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-sm",
+                "flex min-h-12 w-full min-w-[3.15rem] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[9px] leading-none tracking-tight lg:min-h-11 lg:min-w-0 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-sm lg:leading-normal lg:tracking-normal",
                 item.current ? "text-gold-ink" : "text-ink/45 hover:text-ink",
               )}
             >
@@ -96,6 +96,14 @@ function iconFor(href: string): ReactNode {
         <svg {...props}>
           <rect x="3" y="6" width="18" height="12" rx="2" />
           <path d="M3 10h18" />
+        </svg>
+      );
+    case "/assets":
+      return (
+        <svg {...props}>
+          <rect x="4" y="8" width="16" height="11" rx="1.5" />
+          <path d="M8 8V6.5A1.5 1.5 0 0 1 9.5 5h5A1.5 1.5 0 0 1 16 6.5V8" />
+          <path d="M4 12h16" />
         </svg>
       );
     case "/closet":

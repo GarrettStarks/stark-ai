@@ -28,6 +28,13 @@ export const MODULES = [
     live: true,
   },
   {
+    code: "AST",
+    name: "Assets",
+    href: "/assets",
+    blurb: "Vehicles, property, personal items, maintenance, and market value",
+    live: true,
+  },
+  {
     code: "CLT",
     name: "Closet",
     href: "/closet",
@@ -43,6 +50,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/health": "Health",
   "/productivity": "Productivity",
   "/finance": "Finance",
+  "/assets": "Assets",
   "/closet": "Closet",
   "/account": "Account",
 };
@@ -57,7 +65,6 @@ const LEGACY_CODES: Record<string, ModuleCode> = {
   OPS: "PRD",
   PRT: "PRD",
   INT: "PRD",
-  AST: "FIN",
   TRY: "FIN",
 };
 

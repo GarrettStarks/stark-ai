@@ -14,7 +14,6 @@ const nextConfig: NextConfig = {
       { source: "/protocols", destination: "/productivity", permanent: false },
       { source: "/intel", destination: "/productivity", permanent: false },
       { source: "/treasury", destination: "/finance", permanent: false },
-      { source: "/assets", destination: "/finance", permanent: false },
     ];
   },
 };

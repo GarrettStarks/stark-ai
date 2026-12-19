@@ -5,6 +5,7 @@ import { GoldButton } from "@/components/auth/AuthChrome";
 import { Notice } from "@/components/hud/HudFrame";
 import {
   ASSET_CATEGORIES,
+  ASSETS_OWNED_CATEGORIES,
   LIABILITY_CATEGORIES,
   createAccount,
   type AccountKind,
@@ -20,7 +21,7 @@ export function AccountForm({
   onCreated: (account: FinanceAccount) => void;
   onCancel: () => void;
 }) {
-  const categories = kind === "asset" ? ASSET_CATEGORIES.filter((c) => c.id !== "closet") : LIABILITY_CATEGORIES;
+  const categories = kind === "asset" ? ASSET_CATEGORIES.filter((c) => !ASSETS_OWNED_CATEGORIES.has(c.id)) : LIABILITY_CATEGORIES;
   const [category, setCategory] = useState<string>(categories[0]?.id ?? "other");
   const [name, setName] = useState("");
   const [subtitle, setSubtitle] = useState("");
