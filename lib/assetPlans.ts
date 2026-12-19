@@ -55,6 +55,7 @@ export type PlanMedia = {
   contentType: string | null;
   byteSize: number | null;
   sortOrder: number;
+  isCover: boolean;
   url: string | null;
 };
 
@@ -85,7 +86,7 @@ const PLAN_COLUMNS =
 const MILESTONE_COLUMNS =
   "id, plan_id, kind, label, target_amount, current_amount, target_date, reached_at, sort_order";
 const MEDIA_COLUMNS =
-  "id, plan_id, kind, storage_path, embed_path, file_name, content_type, byte_size, sort_order";
+  "id, plan_id, kind, storage_path, embed_path, file_name, content_type, byte_size, sort_order, is_cover";
 
 function client() {
   const supabase = getSupabase();
@@ -157,8 +158,13 @@ function asMedia(row: Record<string, unknown>, url: string | null): PlanMedia {
     contentType: text(row.content_type),
     byteSize: row.byte_size == null ? null : Number(row.byte_size) || null,
     sortOrder: Number(row.sort_order ?? 0) || 0,
+    isCover: Boolean(row.is_cover),
     url: kind === "html" ? text(row.embed_path) : url,
   };
+}
+
+export function planCover(media: PlanMedia[]): PlanMedia | null {
+  return media.find((item) => item.isCover) ?? media[0] ?? null;
 }
 
 async function withMediaUrls(rows: Record<string, unknown>[]): Promise<PlanMedia[]> {
@@ -224,9 +230,11 @@ export async function listPlans(): Promise<PlanSummary[]> {
   if (media.error) throw media.error;
   if (milestones.error) throw milestones.error;
   const mediaRows = await withMediaUrls((media.data ?? []) as Record<string, unknown>[]);
-  const coverByPlan = new Map<string, PlanMedia>();
+  const mediaByPlan = new Map<string, PlanMedia[]>();
   for (const item of mediaRows) {
-    if (!coverByPlan.has(item.planId)) coverByPlan.set(item.planId, item);
+    const list = mediaByPlan.get(item.planId) ?? [];
+    list.push(item);
+    mediaByPlan.set(item.planId, list);
   }
   const counts = new Map<string, number>();
   for (const row of milestones.data ?? []) {
@@ -235,7 +243,7 @@ export async function listPlans(): Promise<PlanSummary[]> {
   }
   return plans.map((plan) => ({
     ...plan,
-    cover: coverByPlan.get(plan.id) ?? null,
+    cover: planCover(mediaByPlan.get(plan.id) ?? []),
     milestoneCount: counts.get(plan.id) ?? 0,
   }));
 }
@@ -347,6 +355,13 @@ export async function addPlanMedia(planId: string, file: File): Promise<PlanMedi
   if (!kind || !PLAN_MEDIA_TYPES.has(type)) throw new Error("Use a photo or video.");
   if (file.size <= 0 || file.size > PLAN_MEDIA_MAX_BYTES) throw new Error("That file needs to be under 50 MB.");
   const supabase = client();
+  const existingCover = await supabase
+    .from("asset_plan_media")
+    .select("id")
+    .eq("plan_id", planId)
+    .eq("is_cover", true)
+    .limit(1);
+  if (existingCover.error) throw existingCover.error;
   const id = crypto.randomUUID();
   const path = `${planId}/${id}`;
   const uploaded = await supabase.storage.from(PLAN_MEDIA_BUCKET).upload(path, file, { contentType: type });
@@ -361,6 +376,7 @@ export async function addPlanMedia(planId: string, file: File): Promise<PlanMedi
       file_name: file.name.trim() || (kind === "video" ? "Video" : "Photo"),
       content_type: type,
       byte_size: file.size,
+      is_cover: !existingCover.data?.length,
     })
     .select(MEDIA_COLUMNS)
     .single();
@@ -372,9 +388,40 @@ export async function addPlanMedia(planId: string, file: File): Promise<PlanMedi
   return asMedia(inserted.data as Record<string, unknown>, signed.data?.signedUrl ?? null);
 }
 
+export async function setPlanMediaCover(media: PlanMedia): Promise<void> {
+  const supabase = client();
+  const cleared = await supabase
+    .from("asset_plan_media")
+    .update({ is_cover: false })
+    .eq("plan_id", media.planId)
+    .neq("id", media.id);
+  if (cleared.error) throw new Error(cleared.error.message);
+  const marked = await supabase
+    .from("asset_plan_media")
+    .update({ is_cover: true })
+    .eq("id", media.id)
+    .eq("plan_id", media.planId)
+    .select("id");
+  if (marked.error) throw new Error(marked.error.message);
+  if (!marked.data?.length) throw new Error("Could not set that cover.");
+}
+
 export async function removePlanMedia(media: PlanMedia): Promise<void> {
   const supabase = client();
   const deleted = await supabase.from("asset_plan_media").delete().eq("id", media.id).select("id");
   if (deleted.error) throw new Error(deleted.error.message);
   if (media.storagePath) await supabase.storage.from(PLAN_MEDIA_BUCKET).remove([media.storagePath]);
+  if (!media.isCover) return;
+  const remaining = await supabase
+    .from("asset_plan_media")
+    .select("id")
+    .eq("plan_id", media.planId)
+    .order("sort_order")
+    .order("created_at")
+    .limit(1);
+  if (remaining.error) throw new Error(remaining.error.message);
+  const nextId = remaining.data?.[0]?.id;
+  if (!nextId) return;
+  const promoted = await supabase.from("asset_plan_media").update({ is_cover: true }).eq("id", nextId);
+  if (promoted.error) throw new Error(promoted.error.message);
 }

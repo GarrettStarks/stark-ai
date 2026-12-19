@@ -11,8 +11,10 @@ import {
   addPlanMedia,
   loadPlanDetail,
   milestoneProgress,
+  planCover,
   removeMilestone,
   removePlanMedia,
+  setPlanMediaCover,
   updateMilestone,
   updatePlan,
   type MilestoneKind,
@@ -48,7 +50,7 @@ export function PlanDetail({ id }: { id: string }) {
       }
       setMissing(false);
       setDetail(next);
-      setActiveId((current) => current ?? next.media[0]?.id ?? null);
+      setActiveId((current) => current ?? planCover(next.media)?.id ?? null);
       if (accounts.length) setNetWorth(totalsFromAccounts(accounts).netWorth);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load this plan.");
@@ -79,7 +81,7 @@ export function PlanDetail({ id }: { id: string }) {
   }
 
   const { plan, media, milestones } = detail;
-  const active = media.find((item) => item.id === activeId) ?? media[0] ?? null;
+  const active = media.find((item) => item.id === activeId) ?? planCover(media);
 
   async function upload(files: File[]) {
     if (!files.length) return;
@@ -160,6 +162,11 @@ export function PlanDetail({ id }: { id: string }) {
               aria-label={item.fileName ?? item.kind}
             >
               <Thumb media={item} />
+              {item.isCover ? (
+                <span className="absolute inset-x-0 bottom-0 bg-ink/70 py-0.5 text-center text-[9px] uppercase tracking-[0.12em] text-white">
+                  Cover
+                </span>
+              ) : null}
             </button>
           ))}
           <button
@@ -184,23 +191,42 @@ export function PlanDetail({ id }: { id: string }) {
             }}
           />
         </div>
-        {active && active.kind !== "html" ? (
-          <div className="flex justify-end px-3 pb-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (!window.confirm("Remove this media?")) return;
-                void removePlanMedia(active)
-                  .then(() => {
-                    setActiveId(null);
-                    return load();
-                  })
-                  .catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not remove media."));
-              }}
-              className="inline-flex min-h-11 items-center text-sm text-ink/40"
-            >
-              Remove
-            </button>
+        {active ? (
+          <div className="flex items-center justify-between gap-3 px-3 pb-3">
+            {active.isCover ? (
+              <p className="inline-flex min-h-11 items-center text-sm text-ink/40">Cover</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  void setPlanMediaCover(active)
+                    .then(() => load())
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not set the cover."));
+                }}
+                className="inline-flex min-h-11 items-center text-sm text-gold-ink"
+              >
+                Make cover
+              </button>
+            )}
+            {active.kind !== "html" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!window.confirm("Remove this media?")) return;
+                  void removePlanMedia(active)
+                    .then(() => {
+                      setActiveId(null);
+                      return load();
+                    })
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not remove media."));
+                }}
+                className="inline-flex min-h-11 items-center text-sm text-ink/40"
+              >
+                Remove
+              </button>
+            ) : (
+              <span />
+            )}
           </div>
         ) : null}
       </section>
