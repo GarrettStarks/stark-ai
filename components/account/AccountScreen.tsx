@@ -6,13 +6,14 @@ import { GoldButton } from "@/components/auth/AuthChrome";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { authError } from "@/lib/auth-path";
 import { personalLogsReady } from "@/lib/data";
+import { HOME_THEMES, type HomeTheme } from "@/lib/homeTheme";
 import { navLabel, toggleableModules, type ModuleCode } from "@/lib/modules";
 import { cn } from "@/lib/cn";
 import { getSupabase } from "@/lib/supabase/browser";
 
 export function AccountScreen({ reset = false }: { reset?: boolean }) {
   const router = useRouter();
-  const { profile, loading, enabledModules, setModuleEnabled, refresh } = useAuth();
+  const { profile, loading, enabledModules, homeTheme, setModuleEnabled, setHomeTheme, refresh } = useAuth();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(profile.displayName);
   const [email, setEmail] = useState(profile.email);
@@ -24,6 +25,7 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
   const [pending, setPending] = useState(false);
   const [logsReady, setLogsReady] = useState<boolean | null>(null);
   const [moduleError, setModuleError] = useState<string | null>(null);
+  const [themeError, setThemeError] = useState<string | null>(null);
 
   useEffect(() => {
     setName(profile.displayName);
@@ -95,6 +97,15 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
     }
   }
 
+  async function chooseTheme(theme: HomeTheme) {
+    setThemeError(null);
+    try {
+      await setHomeTheme(theme);
+    } catch (err) {
+      setThemeError(err instanceof Error ? err.message : "Couldn't update the home theme.");
+    }
+  }
+
   async function signOut() {
     const supabase = getSupabase();
     if (supabase) await supabase.auth.signOut();
@@ -156,6 +167,29 @@ export function AccountScreen({ reset = false }: { reset?: boolean }) {
           {pending ? "Saving…" : "Save"}
         </GoldButton>
       </form>
+
+      <section className="mt-10">
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-ink/45">Background Theme</span>
+          <select
+            value={homeTheme}
+            disabled={!profile.id}
+            onChange={(event) => void chooseTheme(event.target.value as HomeTheme)}
+            className="h-12 w-full rounded-xl border border-transparent bg-sand px-4 text-base text-ink outline-none focus:border-gold disabled:opacity-40"
+          >
+            {HOME_THEMES.map((theme) => (
+              <option key={theme.id} value={theme.id}>
+                {theme.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {themeError ? (
+          <p className="mt-3 text-sm text-alert" role="alert">
+            {themeError}
+          </p>
+        ) : null}
+      </section>
 
       <section className="mt-10">
         <h2 className="font-display text-2xl text-ink">Modules</h2>

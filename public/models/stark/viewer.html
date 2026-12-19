@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#dbe6e9">
 <title>STARK | Flexplorer 146</title>
+<script>if(new URLSearchParams(location.search).get("bg")==="1")document.documentElement.classList.add("bg")</script>
 <style>
 *{box-sizing:border-box}
 :root{--pad:clamp(20px,2.75vw,54px);--ink:#10232d;--muted:#5a6d76;--panel:rgba(251,253,253,.91);--shadow:0 3px 13px #142f4114,0 1px 1px #10242d0a}
@@ -123,6 +124,8 @@ h1{font-weight:600;font-size:clamp(20px,1.75vw,32px);margin:0;line-height:1.16;l
 @media(max-width:370px){.views button{padding:0 9px}.toggles button{padding:0 6px}}
 @media(max-height:540px) and (min-width:580px) and (max-width:735px){.views button{padding:0 6px}.views svg{width:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+html.bg header,html.bg footer,html.bg #pins,html.bg #measures,html.bg #message,html.bg #veil{display:none!important}
+html.bg #stage,html.bg canvas{pointer-events:none;cursor:default}
 
 .internal,body.aboard .outside,body.aboard .toggles,body.aboard #spin,body.aboard #spin+i,body.aboard #ruler,body.aboard #config,body.aboard .views{display:none}
 body.aboard .internal{display:flex}
@@ -60331,6 +60334,24 @@ function setup(){
  });
  window.addEventListener('resize',()=>{if(deck&&!pose.eye)pose=aboardPose(deck,ri,kind,innerWidth/innerHeight);request()});document.addEventListener('visibilitychange',request);
  if(typeof location!=='undefined'&&location.hash!=='#exterior')showDeck(1);
+ if(typeof location!=='undefined'&&new URLSearchParams(location.search).get('bg')==='1'){
+   document.documentElement.classList.add('bg');
+   window.addEventListener('message',e=>{
+     if(e.origin!==location.origin)return;
+     const data=e.data;
+     if(!data||data.type!=='stark-orbit')return;
+     if(deck)exterior();
+     stop();
+     if(typeof data.az==='number')state.az=data.az;
+     if(typeof data.el==='number')state.el=clamp(data.el,sea?0:-89,90);
+     state.ortho=0;
+     state.x=typeof data.x==='number'?data.x:0;
+     state.y=typeof data.y==='number'?data.y:0;
+     state.z=typeof data.z==='number'?clamp(data.z,.44,15):1;
+     state.detail=0;state.mark=0;state.aft=0;
+     request();
+   });
+ }
  pressedViews();render(0,false);request();
 }
 try{setup()}catch(e){console.error(e);$('load').innerHTML='<p>STARK<small>Unable to draw the model. Open the downloaded file in a current desktop browser.</small></p>'}

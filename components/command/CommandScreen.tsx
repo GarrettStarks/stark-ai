@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { NauticalFuelGauges, NauticalTrainingCluster } from "@/components/command/NauticalHud";
+import { StarkFlexplorerHome } from "@/components/command/StarkFlexplorerHome";
 import { ArcReactor } from "@/components/hud/ArcReactor";
 import { HudPanel, Notice, SegmentRing } from "@/components/hud/HudFrame";
 import { fuelCopy, proteinIsShort, systemLine, trainingCopy } from "@/lib/briefing";
@@ -13,7 +15,7 @@ import { dueToday, dosesByDay, sumMacros, workoutWindow } from "@/lib/supplement
 import { metricSeries } from "@/lib/series";
 
 export function CommandScreen() {
-  const { profile, loading: authLoading, enabledModules } = useAuth();
+  const { profile, loading: authLoading, enabledModules, homeTheme } = useAuth();
   const showHealth = enabledModules.includes("HLT");
   const firstName = profile.displayName.split(/\s+/)[0] ?? "";
   const [hub, setHub] = useState<HubSnapshot | null>(null);
@@ -56,8 +58,43 @@ export function CommandScreen() {
     return { totals, training, due, mass, status, foods };
   }, [hub, today, showHealth]);
 
-  if (loading || authLoading) return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
+  if (loading || authLoading) {
+    if (homeTheme === "stark-flexplorer") {
+      return <StarkFlexplorerHome firstName={firstName} />;
+    }
+    return <p className="px-6 py-16 text-sm tracking-[0.18em] text-ink/65">Loading…</p>;
+  }
   if (!hub || !brief) return <div className="px-6 py-10">{error ? <Notice>{error}</Notice> : null}</div>;
+
+  if (homeTheme === "stark-flexplorer") {
+    return (
+      <StarkFlexplorerHome
+        firstName={firstName}
+        status={brief.status.text}
+        statusTone={brief.status.tone === "ok" || brief.status.tone === "live" ? brief.status.tone : "warn"}
+        linked={hub.linked}
+        fuel={
+          showHealth ? (
+            <NauticalFuelGauges
+              calories={brief.totals.calories}
+              calorieMax={hub.targets.calories}
+              protein={brief.totals.protein}
+              proteinMax={hub.targets.protein_g}
+            />
+          ) : null
+        }
+        training={
+          showHealth ? (
+            <NauticalTrainingCluster
+              in7={brief.training.in7}
+              in28={brief.training.in28}
+              perWeek={brief.training.perWeek}
+            />
+          ) : null
+        }
+      />
+    );
+  }
 
   return (
     <div

@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { authError } from "@/lib/auth-path";
+import { homeThemeFromMetadata, sanitizeHomeTheme, type HomeTheme } from "@/lib/homeTheme";
 import { enabledModulesFromMetadata, sanitizeModules, type ModuleCode } from "@/lib/modules";
 import { syncProfile } from "@/lib/productivity";
 import { getSupabase } from "@/lib/supabase/browser";
@@ -34,7 +35,9 @@ type AuthValue = {
   profile: Profile;
   loading: boolean;
   enabledModules: ModuleCode[];
+  homeTheme: HomeTheme;
   setModuleEnabled: (code: ModuleCode, enabled: boolean) => Promise<void>;
+  setHomeTheme: (theme: HomeTheme) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -43,7 +46,9 @@ const AuthContext = createContext<AuthValue>({
   profile: emptyProfile,
   loading: true,
   enabledModules: ["HLT"],
+  homeTheme: "default",
   setModuleEnabled: async () => {},
+  setHomeTheme: async () => {},
   refresh: async () => {},
 });
 
@@ -51,7 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [enabledModules, setEnabledModules] = useState<ModuleCode[]>(["HLT"]);
+  const [homeTheme, setHomeThemeState] = useState<HomeTheme>("default");
   const enabledRef = useRef<ModuleCode[]>(["HLT"]);
+  const themeRef = useRef<HomeTheme>("default");
   const userIdRef = useRef<string | null | undefined>(undefined);
   const writeChain = useRef(Promise.resolve());
 
@@ -64,6 +71,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = enabledModulesFromMetadata(nextUser?.user_metadata);
     enabledRef.current = next;
     setEnabledModules(next);
+    const nextTheme = homeThemeFromMetadata(nextUser?.user_metadata);
+    themeRef.current = nextTheme;
+    setHomeThemeState(nextTheme);
   }
 
   async function refresh() {
@@ -108,6 +118,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return task;
   }
 
+  function setHomeTheme(theme: HomeTheme) {
+    const previous = themeRef.current;
+    const next = sanitizeHomeTheme(theme);
+    themeRef.current = next;
+    setHomeThemeState(next);
+    const task = writeChain.current.then(async () => {
+      const supabase = getSupabase();
+      if (!supabase) {
+        if (themeRef.current === next) {
+          themeRef.current = previous;
+          setHomeThemeState(previous);
+        }
+        throw new Error("Your account is not connected.");
+      }
+      const { error } = await supabase.auth.updateUser({ data: { home_theme: next } });
+      if (error) {
+        if (themeRef.current === next) {
+          themeRef.current = previous;
+          setHomeThemeState(previous);
+        }
+        throw new Error(authError(error.message));
+      }
+    });
+    writeChain.current = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
   useEffect(() => {
     const supabase = getSupabase();
     if (!supabase) {
@@ -131,8 +171,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ user, profile: profileFromUser(user), loading, enabledModules, setModuleEnabled, refresh }),
-    [user, loading, enabledModules],
+    () => ({
+      user,
+      profile: profileFromUser(user),
+      loading,
+      enabledModules,
+      homeTheme,
+      setModuleEnabled,
+      setHomeTheme,
+      refresh,
+    }),
+    [user, loading, enabledModules, homeTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
